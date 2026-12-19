@@ -1,0 +1,177 @@
+:root {
+  /* Light Theme — inspired by clean pastel SaaS reference */
+  --bg-app: #f4f6fb;
+  --bg-surface: #ffffff;
+  --bg-panel: #f7f8fc;
+  --bg-muted: #f1f3f8;
+  --bg-hover: #edf0f7;
+  --bg-input: #f0f2f7;
+
+  --text-primary: #171923;
+  --text-secondary: #687086;
+  --text-muted: #8c93a8;
+  --text-on-pastel: #1a1d28;
+  --text-on-pastel-muted: #4b5063;
+
+  --border-subtle: #e7eaf3;
+  --border-strong: #d6dbe8;
+
+  /* Accent palette */
+  --accent-blue: #1d63f0;
+  --accent-blue-soft: #e8f0fe;
+  --accent-violet: #7c3aed;
+  --accent-violet-soft: #f3edff;
+  --accent-amber: #f5b718;
+  --accent-amber-soft: #fef6dc;
+  --accent-coral: #f06438;
+  --accent-coral-soft: #feeee8;
+  --accent-emerald: #19c893;
+  --accent-emerald-soft: #e4faf2;
+
+  /* Pastel stat card gradients */
+  --gradient-peach: linear-gradient(155deg, #fcd8b8 0%, #f9c2b8 48%, #f7b3d2 100%);
+  --gradient-sky: linear-gradient(155deg, #b6f3ed 0%, #c1ddfb 52%, #b5c3fc 100%);
+  --gradient-logo: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%);
+
+  /* Elevation */
+  --shadow-card: 0 2px 10px rgba(23, 25, 35, 0.03);
+  --shadow-float: 0 10px 30px rgba(23, 25, 35, 0.08);
+  --shadow-shell: 0 16px 48px rgba(23, 25, 35, 0.06);
+
+  /* Radii & layout */
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 28px;
+  --radius-full: 9999px;
+
+  --sidebar-width: 244px;
+  --header-height: 76px;
+  --transition: 0.2s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --bg-app: #0c0e16;
+  --bg-surface: #141724;
+  --bg-panel: #111420;
+  --bg-muted: #1b1f31;
+  --bg-hover: #23283f;
+  --bg-input: #1b1f31;
+
+  --text-primary: #f2f4fa;
+  --text-secondary: #a1a8bf;
+  --text-muted: #707790;
+  --text-on-pastel: #161822;
+  --text-on-pastel-muted: #3d4256;
+
+  --border-subtle: #23273b;
+  --border-strong: #323750;
+
+  --accent-blue: #4f86ff;
+  --accent-blue-soft: rgba(79, 134, 255, 0.16);
+  --accent-violet: #9d6eff;
+  --accent-violet-soft: rgba(157, 110, 255, 0.16);
+  --accent-amber: #fbbf24;
+  --accent-amber-soft: rgba(251, 191, 36, 0.15);
+  --accent-coral: #fb784e;
+  --accent-coral-soft: rgba(251, 120, 78, 0.15);
+  --accent-emerald: #2dd4a0;
+  --accent-emerald-soft: rgba(45, 212, 160, 0.15);
+
+  --gradient-peach: linear-gradient(155deg, #f3be93 0%, #eca299 50%, #e796be 100%);
+  --gradient-sky: linear-gradient(155deg, #8ee1da 0%, #9ac3f2 52%, #97a8f3 100%);
+
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.25);
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-shell: 0 18px 48px rgba(0, 0, 0, 0.35);
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color var(--transition), color var(--transition);
+}
+
+body {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: transparent;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
