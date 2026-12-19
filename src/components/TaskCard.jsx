@@ -1,12 +1,21 @@
-import { Check } from 'lucide-react';
-import { getRelativeTime } from '../utils/dateHelpers';
+import { Check, Trash2, Calendar } from 'lucide-react';
+import { formatReadableDate, getRelativeTime } from '../utils/dateHelpers';
 
-export default function TaskCard({ task, onToggle }) {
+export default function TaskCard({
+  task,
+  onToggle,
+  onDelete,
+  showFullDate = false,
+}) {
   const priorityLabel = {
     high: 'High',
     medium: 'Med',
     low: 'Low',
   }[task.priority] || 'Med';
+
+  const dateText = showFullDate
+    ? formatReadableDate(task.createdAt)
+    : getRelativeTime(task.createdAt);
 
   return (
     <div className={`task-row ${task.completed ? 'task-row--completed' : ''}`}>
@@ -29,13 +38,28 @@ export default function TaskCard({ task, onToggle }) {
         <div className="task-row__meta">
           <span className="task-row__category">{task.category}</span>
           <span className="task-row__dot" aria-hidden="true">·</span>
-          <span>{getRelativeTime(task.createdAt)}</span>
+          <span className="task-row__date">
+            {showFullDate && <Calendar size={11} aria-hidden="true" />}
+            {dateText}
+          </span>
         </div>
       </div>
 
       <span className={`task-row__priority task-row__priority--${task.priority}`}>
         {priorityLabel}
       </span>
+
+      {onDelete && (
+        <button
+          type="button"
+          className="task-row__delete"
+          onClick={() => onDelete(task.id)}
+          aria-label={`Delete task "${task.title}"`}
+          title="Delete task"
+        >
+          <Trash2 size={15} />
+        </button>
+      )}
     </div>
   );
 }

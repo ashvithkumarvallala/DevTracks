@@ -17,6 +17,23 @@ export const NAV_ITEMS = [
   { label: 'Settings', path: '/settings', icon: 'Settings' },
 ];
 
+export const CATEGORY_COLORS = [
+  '#1D63F0',
+  '#F5B718',
+  '#F06438',
+  '#19C893',
+  '#7C3AED',
+  '#EC4899',
+  '#06B6D4',
+  '#6366F1',
+];
+
+export const TASK_PRIORITIES = [
+  { value: 'high', label: 'High' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'low', label: 'Low' },
+];
+
 export const CHART_RANGES = [
   { value: 'week', label: 'Last week' },
   { value: 'month', label: 'Last month' },

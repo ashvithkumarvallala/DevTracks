@@ -1,3 +1,5 @@
+import { LEARNING_CATEGORIES } from './constants';
+
 const today = new Date();
 const daysAgo = (days) => {
   const d = new Date(today);
@@ -20,6 +22,7 @@ export const INITIAL_STATE = {
   preferences: {
     theme: 'light',
   },
+  categories: LEARNING_CATEGORIES,
   topics: [
     // Python (5/7 completed = 71%)
     { id: 'py-1', categoryId: 'python', title: 'Python Syntax & Control Flow', completed: true, hours: 6, completedAt: daysAgo(18) },

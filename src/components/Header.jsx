@@ -13,11 +13,10 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { useDevTrack } from '../hooks/useDevTrack';
-import { LEARNING_CATEGORIES } from '../utils/constants';
 import './Header.css';
 
 export default function Header({ onOpenMenu, title, subtitle }) {
-  const { data, searchQuery, setSearchQuery, toggleTheme } = useDevTrack();
+  const { data, categories, searchQuery, setSearchQuery, toggleTheme } = useDevTrack();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const searchRef = useRef(null);
   const navigate = useNavigate();
@@ -49,7 +48,7 @@ export default function Header({ onOpenMenu, title, subtitle }) {
 
     const topicMatches = data.topics
       .filter((topic) => {
-        const category = LEARNING_CATEGORIES.find((c) => c.id === topic.categoryId);
+        const category = categories.find((c) => c.id === topic.categoryId);
         return (
           topic.title.toLowerCase().includes(q) ||
           category?.name.toLowerCase().includes(q)
@@ -94,7 +93,7 @@ export default function Header({ onOpenMenu, title, subtitle }) {
       }));
 
     return [...topicMatches, ...taskMatches, ...goalMatches].slice(0, 6);
-  }, [searchQuery, data.topics, data.tasks, data.goals]);
+  }, [searchQuery, data.topics, data.tasks, data.goals, categories]);
 
   const handleSelectResult = (path) => {
     setIsSearchOpen(false);
