@@ -171,7 +171,15 @@ export default function Dashboard() {
 
       {/* Right Side Panel (mirrors reference layout) */}
       <aside className="dashboard__aside" aria-label="Goals and developed areas">
-        <UpcomingGoalsPanel goals={data.goals} />
+        <UpcomingGoalsPanel
+          goals={stats.upcomingGoals}
+          summary={{
+            total: stats.totalGoals,
+            active: stats.activeGoals,
+            completed: stats.completedGoals,
+            overdue: stats.overdueGoals,
+          }}
+        />
         <LearningAreasPanel categories={stats.categoryProgress} />
       </aside>
     </div>

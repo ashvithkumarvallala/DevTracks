@@ -48,6 +48,21 @@ function isGoalOverdue(goal) {
   return startOfDay(due) < startOfDay(new Date());
 }
 
+// Progress as a whole percentage clamped to 0..100. A missing/zero target yields 0 (never NaN/Infinity).
+function getGoalPercentage(goal) {
+  const target = Number(goal.target);
+  if (!(target > 0)) return 0;
+  const current = Number(goal.current) || 0;
+  return Math.max(0, Math.min(100, Math.round((current / target) * 100)));
+}
+
+// Sort key for due dates. Missing or invalid dates sort after every valid date.
+function getGoalDueTimestamp(goal) {
+  if (!goal.dueDate) return Infinity;
+  const time = new Date(goal.dueDate).getTime();
+  return Number.isNaN(time) ? Infinity : time;
+}
+
 function parseGoalTarget(value) {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed >= 1 ? parsed : null;
@@ -519,6 +534,22 @@ export function DevTrackProvider({ children }) {
       ? Math.round((completedGoals / totalGoals) * 100)
       : 0;
 
+    // Active (not completed) goals, earliest due date first; invalid/missing dates last.
+    // Array.prototype.sort is stable, so goals with equal dates keep their stored order.
+    const upcomingGoals = goals
+      .filter((g) => !isGoalCompleted(g))
+      .map((g) => ({
+        ...g,
+        percentage: getGoalPercentage(g),
+        isOverdue: isGoalOverdue(g),
+      }))
+      .sort((a, b) => {
+        const aTime = getGoalDueTimestamp(a);
+        const bTime = getGoalDueTimestamp(b);
+        if (aTime === bTime) return 0;
+        return aTime < bTime ? -1 : 1;
+      });
+
     return {
       totalTopics,
       completedTopics,
@@ -542,6 +573,7 @@ export function DevTrackProvider({ children }) {
       weeklyGoals,
       monthlyGoals,
       goalCompletionRate,
+      upcomingGoals,
     };
   }, [data, categories, goals]);
 
