@@ -8,6 +8,8 @@ export default function ProfileCard({
   totalHours,
   completedTopics,
   streak,
+  longestStreak = 0,
+  lastActive = null,
 }) {
   const size = 148;
   const strokeWidth = 11;
@@ -80,13 +82,22 @@ export default function ProfileCard({
           <span className="profile-pill__value">{completedTopics}</span>
         </div>
 
-        <div className="profile-pill" title="Current daily learning streak">
+        <div
+          className="profile-pill"
+          title={`Current activity streak: ${streak} ${streak === 1 ? 'day' : 'days'}. Longest: ${longestStreak} ${longestStreak === 1 ? 'day' : 'days'}.`}
+        >
           <span className="profile-pill__icon profile-pill__icon--amber">
             <Trophy size={12} strokeWidth={2.5} />
           </span>
           <span className="profile-pill__value">{streak}d</span>
         </div>
       </div>
+
+      <p className="profile-card__streak-note">
+        {lastActive
+          ? `Best streak ${longestStreak}d · Last active ${lastActive}`
+          : 'Complete a topic or task to start a streak'}
+      </p>
     </section>
   );
 }

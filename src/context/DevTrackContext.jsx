@@ -4,6 +4,7 @@ import { INITIAL_STATE } from '../utils/seedData';
 import { LEARNING_CATEGORIES, CATEGORY_COLORS, GOAL_TIMEFRAMES } from '../utils/constants';
 import { clearStorage } from '../utils/storage';
 import { isToday } from '../utils/dateHelpers';
+import { calculateStreaks, getTodayKey } from '../utils/streakHelpers';
 
 export const DevTrackContext = createContext(null);
 
@@ -96,6 +97,21 @@ function parseGoalDueDate(value) {
 export function DevTrackProvider({ children }) {
   const [data, setData] = useLocalStorage(INITIAL_STATE);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Local calendar day, refreshed when the day rolls over (or the tab regains focus) so that
+  // date-based stats such as the current streak stay correct without any data change.
+  const [todayKey, setTodayKey] = useState(() => getTodayKey());
+  useEffect(() => {
+    const refreshToday = () => setTodayKey(getTodayKey());
+    const interval = setInterval(refreshToday, 60 * 1000);
+    document.addEventListener('visibilitychange', refreshToday);
+    window.addEventListener('focus', refreshToday);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', refreshToday);
+      window.removeEventListener('focus', refreshToday);
+    };
+  }, []);
 
   // Ensure older saved LocalStorage data without `categories` keeps working seamlessly
   const categories = useMemo(
@@ -261,6 +277,7 @@ export function DevTrackProvider({ children }) {
         category: category.trim() || 'General',
         priority: ['high', 'medium', 'low'].includes(priority) ? priority : 'medium',
         completed: false,
+        completedAt: null,
         createdAt: new Date().toISOString(),
       };
 
@@ -288,9 +305,15 @@ export function DevTrackProvider({ children }) {
     (taskId) => {
       setData((prev) => ({
         ...prev,
-        tasks: prev.tasks.map((task) =>
-          task.id === taskId ? { ...task, completed: !task.completed } : task
-        ),
+        tasks: prev.tasks.map((task) => {
+          if (task.id !== taskId) return task;
+          const completed = !task.completed;
+          return {
+            ...task,
+            completed,
+            completedAt: completed ? new Date().toISOString() : null,
+          };
+        }),
       }));
     },
     [setData]
@@ -524,6 +547,13 @@ export function DevTrackProvider({ children }) {
 
     const todaysTasks = data.tasks.filter((t) => isToday(t.createdAt));
 
+    // Activity streaks derived from topic/task completion timestamps (see streakHelpers.js)
+    const streakInfo = calculateStreaks({
+      topics: data.topics,
+      tasks: data.tasks,
+      today: todayKey,
+    });
+
     const totalGoals = goals.length;
     const completedGoals = goals.filter(isGoalCompleted).length;
     const activeGoals = totalGoals - completedGoals;
@@ -562,7 +592,11 @@ export function DevTrackProvider({ children }) {
       prioritizedRate,
       additionalRate,
       totalHours: Math.round(completedHours * 10) / 10,
-      streak: data.profile.streak,
+      streak: streakInfo.currentStreak,
+      longestStreak: streakInfo.longestStreak,
+      lastActiveDate: streakInfo.lastActiveDate,
+      totalActiveDays: streakInfo.totalActiveDays,
+      activeToday: streakInfo.activeToday,
       categoryProgress,
       recentlyCompletedTopics,
       todaysTasks,
@@ -575,7 +609,7 @@ export function DevTrackProvider({ children }) {
       goalCompletionRate,
       upcomingGoals,
     };
-  }, [data, categories, goals]);
+  }, [data, categories, goals, todayKey]);
 
   const value = useMemo(
     () => ({

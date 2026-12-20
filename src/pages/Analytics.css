@@ -82,6 +82,72 @@
   color: var(--text-muted);
 }
 
+/* Activity streaks */
+.analytics-streaks {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 18px 22px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.analytics-streaks__intro {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.analytics-streaks__title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.analytics-streaks__text {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.analytics-streaks__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.analytics-streaks__item {
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+}
+
+.analytics-streaks__item dt {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.analytics-streaks__item dd {
+  margin: 2px 0;
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.analytics-streaks__item p {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
 /* Chart grid & cards */
 .analytics-grid {
   display: grid;
@@ -412,7 +478,8 @@
 
 /* Responsive */
 @media (max-width: 1080px) {
-  .analytics-stats {
+  .analytics-stats,
+  .analytics-streaks__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -428,7 +495,8 @@
 }
 
 @media (max-width: 520px) {
-  .analytics-stats {
+  .analytics-stats,
+  .analytics-streaks__grid {
     grid-template-columns: 1fr;
   }
 

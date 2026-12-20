@@ -172,6 +172,13 @@
   color: var(--text-primary);
 }
 
+.profile-card__streak-note {
+  font-size: 0.72rem;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-muted);
+}
+
 /* Pastel Stats Column */
 .dashboard__stats-column {
   display: flex;

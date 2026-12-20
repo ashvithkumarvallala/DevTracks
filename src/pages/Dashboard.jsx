@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useDevTrack } from '../hooks/useDevTrack';
 import { getRelativeTime } from '../utils/dateHelpers';
+import { formatLastActive } from '../utils/streakHelpers';
 import ProfileCard from '../components/ProfileCard';
 import StatCard from '../components/StatCard';
 import LearningChart from '../components/LearningChart';
@@ -36,6 +37,8 @@ export default function Dashboard() {
             totalHours={stats.totalHours}
             completedTopics={stats.completedTopics}
             streak={stats.streak}
+            longestStreak={stats.longestStreak}
+            lastActive={formatLastActive(stats.lastActiveDate)}
           />
 
           <div className="dashboard__stats-column">

@@ -1,5 +1,13 @@
 import { useMemo } from 'react';
-import { BookOpen, CheckCircle2, Clock, ListChecks, Info, PieChart as PieIcon } from 'lucide-react';
+import {
+  BookOpen,
+  CheckCircle2,
+  Clock,
+  Flame,
+  ListChecks,
+  Info,
+  PieChart as PieIcon,
+} from 'lucide-react';
 import { useDevTrack } from '../hooks/useDevTrack';
 import {
   buildCategoryHours,
@@ -10,6 +18,7 @@ import {
   getDataNotes,
   pluralize,
 } from '../utils/analyticsHelpers';
+import { countUndatedCompletions, formatLastActive } from '../utils/streakHelpers';
 import AnalyticsCard from '../components/AnalyticsCard';
 import HoursTrendChart from '../components/HoursTrendChart';
 import {
@@ -49,6 +58,8 @@ export default function Analytics() {
     [topics, categories, tasks]
   );
 
+  const undatedTasks = countUndatedCompletions({ topics, tasks }).tasks;
+
   const hasTopics = topicStatus.total > 0;
   const hasHours = hoursRows.some((row) => row.totalHours > 0);
 
@@ -86,7 +97,19 @@ export default function Analytics() {
       } no recognised priority, so ${
         notes.unclassifiedTasks === 1 ? 'it is' : 'they are'
       } left out of the priority chart.`,
+    undatedTasks > 0 &&
+      `${pluralize(undatedTasks, 'completed task')} ${
+        undatedTasks === 1 ? 'has' : 'have'
+      } no completion date (completed before dates were recorded), so ${
+        undatedTasks === 1 ? 'it does' : 'they do'
+      } not count toward activity streaks.`,
   ].filter(Boolean);
+
+  const streakHint = stats.activeToday
+    ? 'You have been active today'
+    : stats.streak > 0
+      ? 'Complete a topic or task today to keep it going'
+      : 'Complete a topic or task to start a streak';
 
   return (
     <div className="analytics-page">
@@ -139,6 +162,45 @@ export default function Analytics() {
             </p>
           </div>
         </div>
+      </section>
+
+      {/* Activity streaks: based on completion dates, NOT on study hours */}
+      <section className="analytics-streaks" aria-label="Activity streaks">
+        <div className="analytics-streaks__intro">
+          <span className="analytics-stat__icon analytics-stat__icon--amber" aria-hidden="true">
+            <Flame size={17} />
+          </span>
+          <div>
+            <h3 className="analytics-streaks__title">Activity streak</h3>
+            <p className="analytics-streaks__text">
+              A day counts when you complete at least one topic or task. This measures activity,
+              not hours studied.
+            </p>
+          </div>
+        </div>
+
+        <dl className="analytics-streaks__grid">
+          <div className="analytics-streaks__item">
+            <dt>Current streak</dt>
+            <dd>{pluralize(stats.streak, 'day')}</dd>
+            <p>{streakHint}</p>
+          </div>
+          <div className="analytics-streaks__item">
+            <dt>Longest streak</dt>
+            <dd>{pluralize(stats.longestStreak, 'day')}</dd>
+            <p>Best run of consecutive active days</p>
+          </div>
+          <div className="analytics-streaks__item">
+            <dt>Total active days</dt>
+            <dd>{stats.totalActiveDays}</dd>
+            <p>Days with at least one completion</p>
+          </div>
+          <div className="analytics-streaks__item">
+            <dt>Last active</dt>
+            <dd>{formatLastActive(stats.lastActiveDate) || 'No activity yet'}</dd>
+            <p>Most recent completion date</p>
+          </div>
+        </dl>
       </section>
 
       <div className="analytics-grid">
@@ -206,8 +268,12 @@ export default function Analytics() {
           </li>
           <li>{ESTIMATE_NOTE}</li>
           <li>
-            Not tracked yet, so not shown here: study streak history, actual time spent studying,
-            the dates tasks were completed, and goal progress over time.
+            Not tracked yet, so not shown here: actual time spent studying and goal progress over
+            time.
+          </li>
+          <li>
+            Activity streaks use the completion dates of topics and tasks. Task completion dates
+            are recorded from now on, so only completions made after this update count.
           </li>
           {dataNotes.map((note) => (
             <li key={note}>{note}</li>
