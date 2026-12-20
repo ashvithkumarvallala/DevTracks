@@ -1,7 +1,7 @@
 import { createContext, useEffect, useMemo, useState, useCallback } from 'react';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { INITIAL_STATE } from '../utils/seedData';
-import { LEARNING_CATEGORIES, CATEGORY_COLORS } from '../utils/constants';
+import { LEARNING_CATEGORIES, CATEGORY_COLORS, GOAL_TIMEFRAMES } from '../utils/constants';
 import { clearStorage } from '../utils/storage';
 import { isToday } from '../utils/dateHelpers';
 
@@ -22,6 +22,62 @@ function buildShortLabel(name) {
   return name.trim().slice(0, 3).replace(/\s+/g, '');
 }
 
+// Goal helpers — tolerant of older saved LocalStorage data (missing/malformed goals)
+function normalizeGoals(goals) {
+  return Array.isArray(goals) ? goals : [];
+}
+
+// A goal is completed when progress reaches its target. A missing/zero target never counts as completed.
+function isGoalCompleted(goal) {
+  const target = Number(goal.target);
+  const current = Number(goal.current);
+  return target > 0 && current >= target;
+}
+
+function startOfDay(date) {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+// Overdue = not completed and the due calendar day is before today (due today is NOT overdue)
+function isGoalOverdue(goal) {
+  if (isGoalCompleted(goal) || !goal.dueDate) return false;
+  const due = new Date(goal.dueDate);
+  if (Number.isNaN(due.getTime())) return false;
+  return startOfDay(due) < startOfDay(new Date());
+}
+
+function parseGoalTarget(value) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : null;
+}
+
+// Accepts 'YYYY-MM-DD' (date input) or a full ISO string. Date-only values are stored at
+// local noon so they never shift to a different calendar day across timezones.
+function parseGoalDueDate(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const trimmed = value.trim();
+
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (dateOnly) {
+    const year = Number(dateOnly[1]);
+    const month = Number(dateOnly[2]) - 1;
+    const day = Number(dateOnly[3]);
+    const date = new Date(year, month, day, 12, 0, 0, 0);
+    const isRealDate =
+      date.getFullYear() === year && date.getMonth() === month && date.getDate() === day;
+    return isRealDate ? date.toISOString() : null;
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) {
+    const date = new Date(trimmed);
+    return Number.isNaN(date.getTime()) ? null : trimmed;
+  }
+
+  return null;
+}
+
 export function DevTrackProvider({ children }) {
   const [data, setData] = useLocalStorage(INITIAL_STATE);
   const [searchQuery, setSearchQuery] = useState('');
@@ -33,6 +89,9 @@ export function DevTrackProvider({ children }) {
       : LEARNING_CATEGORIES),
     [data.categories]
   );
+
+  // Always an array, even if older saved LocalStorage data has no (or malformed) `goals`
+  const goals = useMemo(() => normalizeGoals(data.goals), [data.goals]);
 
   // Apply theme attribute to root html element for CSS variables
   useEffect(() => {
@@ -222,6 +281,151 @@ export function DevTrackProvider({ children }) {
     [setData]
   );
 
+  // Goal CRUD
+  const addGoal = useCallback(
+    ({ title, timeframe = 'Weekly', target, unit = '', dueDate, dueTime = '' }) => {
+      const trimmed = typeof title === 'string' ? title.trim() : '';
+      if (!trimmed) return { ok: false, error: 'Goal title is required.' };
+
+      if (!GOAL_TIMEFRAMES.some((option) => option.value === timeframe)) {
+        return { ok: false, error: 'Please select a valid timeframe.' };
+      }
+
+      const parsedTarget = parseGoalTarget(target);
+      if (parsedTarget === null) {
+        return { ok: false, error: 'Target must be a whole number of at least 1.' };
+      }
+
+      const parsedDueDate = parseGoalDueDate(dueDate);
+      if (!parsedDueDate) return { ok: false, error: 'Please choose a valid due date.' };
+
+      const newGoal = {
+        id: createId('goal'),
+        title: trimmed,
+        timeframe,
+        target: parsedTarget,
+        current: 0,
+        unit: (typeof unit === 'string' && unit.trim()) || 'items',
+        dueDate: parsedDueDate,
+        dueTime: typeof dueTime === 'string' ? dueTime.trim() : '',
+        createdAt: new Date().toISOString(),
+      };
+
+      setData((prev) => ({
+        ...prev,
+        goals: [newGoal, ...normalizeGoals(prev.goals)],
+      }));
+
+      return { ok: true, goal: newGoal };
+    },
+    [setData]
+  );
+
+  const updateGoal = useCallback(
+    (goalId, updates = {}) => {
+      const changes = {};
+
+      if (updates.title !== undefined) {
+        const trimmed = typeof updates.title === 'string' ? updates.title.trim() : '';
+        if (!trimmed) return { ok: false, error: 'Goal title cannot be empty.' };
+        changes.title = trimmed;
+      }
+
+      if (updates.timeframe !== undefined) {
+        if (!GOAL_TIMEFRAMES.some((option) => option.value === updates.timeframe)) {
+          return { ok: false, error: 'Please select a valid timeframe.' };
+        }
+        changes.timeframe = updates.timeframe;
+      }
+
+      if (updates.target !== undefined) {
+        const parsedTarget = parseGoalTarget(updates.target);
+        if (parsedTarget === null) {
+          return { ok: false, error: 'Target must be a whole number of at least 1.' };
+        }
+        changes.target = parsedTarget;
+      }
+
+      if (updates.current !== undefined) {
+        const parsedCurrent = Number(updates.current);
+        if (!Number.isInteger(parsedCurrent) || parsedCurrent < 0) {
+          return { ok: false, error: 'Progress must be a whole number of 0 or more.' };
+        }
+        changes.current = parsedCurrent;
+      }
+
+      if (updates.unit !== undefined) {
+        changes.unit = (typeof updates.unit === 'string' && updates.unit.trim()) || 'items';
+      }
+
+      if (updates.dueDate !== undefined) {
+        const parsedDueDate = parseGoalDueDate(updates.dueDate);
+        if (!parsedDueDate) return { ok: false, error: 'Please choose a valid due date.' };
+        changes.dueDate = parsedDueDate;
+      }
+
+      if (updates.dueTime !== undefined) {
+        changes.dueTime = typeof updates.dueTime === 'string' ? updates.dueTime.trim() : '';
+      }
+
+      const touchesProgress = 'target' in changes || 'current' in changes;
+
+      setData((prev) => ({
+        ...prev,
+        goals: normalizeGoals(prev.goals).map((goal) => {
+          if (goal.id !== goalId) return goal;
+          const merged = { ...goal, ...changes };
+          // Keep progress within 0..target whenever target or progress is edited
+          if (touchesProgress) {
+            const target = Number(merged.target);
+            if (target > 0) {
+              merged.current = Math.max(0, Math.min(target, Number(merged.current) || 0));
+            }
+          }
+          return merged;
+        }),
+      }));
+
+      return { ok: true };
+    },
+    [setData]
+  );
+
+  const deleteGoal = useCallback(
+    (goalId) => {
+      setData((prev) => ({
+        ...prev,
+        goals: normalizeGoals(prev.goals).filter((goal) => goal.id !== goalId),
+      }));
+    },
+    [setData]
+  );
+
+  // `delta` is a whole-number step (e.g. +1 / -1); progress stays within 0..target
+  const updateGoalProgress = useCallback(
+    (goalId, delta) => {
+      const step = Math.trunc(Number(delta));
+      if (!Number.isFinite(step) || step === 0) {
+        return { ok: false, error: 'Progress change must be a non-zero whole number.' };
+      }
+
+      setData((prev) => ({
+        ...prev,
+        goals: normalizeGoals(prev.goals).map((goal) => {
+          if (goal.id !== goalId) return goal;
+          const target = Number(goal.target);
+          if (!(target > 0)) return goal;
+          const current = Number(goal.current) || 0;
+          const next = Math.max(0, Math.min(target, current + step));
+          return next === current ? goal : { ...goal, current: next };
+        }),
+      }));
+
+      return { ok: true };
+    },
+    [setData]
+  );
+
   const updateUsername = useCallback(
     (newName) => {
       const trimmed = newName.trim();
@@ -305,6 +509,16 @@ export function DevTrackProvider({ children }) {
 
     const todaysTasks = data.tasks.filter((t) => isToday(t.createdAt));
 
+    const totalGoals = goals.length;
+    const completedGoals = goals.filter(isGoalCompleted).length;
+    const activeGoals = totalGoals - completedGoals;
+    const overdueGoals = goals.filter(isGoalOverdue).length;
+    const weeklyGoals = goals.filter((g) => g.timeframe === 'Weekly').length;
+    const monthlyGoals = goals.filter((g) => g.timeframe === 'Monthly').length;
+    const goalCompletionRate = totalGoals
+      ? Math.round((completedGoals / totalGoals) * 100)
+      : 0;
+
     return {
       totalTopics,
       completedTopics,
@@ -321,13 +535,21 @@ export function DevTrackProvider({ children }) {
       categoryProgress,
       recentlyCompletedTopics,
       todaysTasks,
+      totalGoals,
+      activeGoals,
+      completedGoals,
+      overdueGoals,
+      weeklyGoals,
+      monthlyGoals,
+      goalCompletionRate,
     };
-  }, [data, categories]);
+  }, [data, categories, goals]);
 
   const value = useMemo(
     () => ({
       data,
       categories,
+      goals,
       stats,
       searchQuery,
       setSearchQuery,
@@ -340,12 +562,17 @@ export function DevTrackProvider({ children }) {
       addTask,
       deleteTask,
       toggleTask,
+      addGoal,
+      updateGoal,
+      deleteGoal,
+      updateGoalProgress,
       updateUsername,
       resetAllData,
     }),
     [
       data,
       categories,
+      goals,
       stats,
       searchQuery,
       toggleTheme,
@@ -357,6 +584,10 @@ export function DevTrackProvider({ children }) {
       addTask,
       deleteTask,
       toggleTask,
+      addGoal,
+      updateGoal,
+      deleteGoal,
+      updateGoalProgress,
       updateUsername,
       resetAllData,
     ]

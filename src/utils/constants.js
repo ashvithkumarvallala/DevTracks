@@ -34,6 +34,12 @@ export const TASK_PRIORITIES = [
   { value: 'low', label: 'Low' },
 ];
 
+// Values intentionally match the capitalized `timeframe` strings already stored on goals
+export const GOAL_TIMEFRAMES = [
+  { value: 'Weekly', label: 'Weekly' },
+  { value: 'Monthly', label: 'Monthly' },
+];
+
 export const CHART_RANGES = [
   { value: 'week', label: 'Last week' },
   { value: 'month', label: 'Last month' },
