@@ -67,6 +67,7 @@ export default function GoalCard({ goal, onProgress, onComplete, onUpdate, onDel
     target: '',
     unit: '',
     dueDate: '',
+    scheduledDate: '',
     dueTime: '',
   });
 
@@ -92,6 +93,7 @@ export default function GoalCard({ goal, onProgress, onComplete, onUpdate, onDel
       target: String(goal.target),
       unit: goal.unit || '',
       dueDate: toDateInputValue(goal.dueDate),
+      scheduledDate: toDateInputValue(goal.scheduledDate),
       dueTime: toTimeInputValue(goal.dueTime),
     });
     setError('');
@@ -120,6 +122,9 @@ export default function GoalCard({ goal, onProgress, onComplete, onUpdate, onDel
     if (draft.target.trim() !== String(goal.target)) updates.target = draft.target;
     if (draft.unit.trim() !== (goal.unit || '')) updates.unit = draft.unit;
     if (draft.dueDate !== toDateInputValue(goal.dueDate)) updates.dueDate = draft.dueDate;
+    if (draft.scheduledDate !== toDateInputValue(goal.scheduledDate)) {
+      updates.scheduledDate = draft.scheduledDate;
+    }
     if (draft.dueTime !== toTimeInputValue(goal.dueTime)) {
       updates.dueTime = formatTimeForStorage(draft.dueTime);
     }
@@ -240,6 +245,19 @@ export default function GoalCard({ goal, onProgress, onComplete, onUpdate, onDel
                 className="goals-input"
                 value={draft.dueDate}
                 onChange={(e) => updateDraft('dueDate', e.target.value)}
+              />
+            </div>
+
+            <div className="goal-edit-form__field">
+              <label htmlFor={`goal-scheduled-${goal.id}`} className="goals-label">
+                Schedule <span className="goals-label__optional">(optional)</span>
+              </label>
+              <input
+                id={`goal-scheduled-${goal.id}`}
+                type="date"
+                className="goals-input"
+                value={draft.scheduledDate}
+                onChange={(e) => updateDraft('scheduledDate', e.target.value)}
               />
             </div>
 

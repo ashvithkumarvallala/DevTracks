@@ -1,3 +1,5 @@
+import { DEFAULT_DASHBOARD_CONFIG, DEFAULT_NOTIFICATION_PREFS } from '../utils/constants.js';
+
 // One store per signed-in user. Framework-free so it can be tested without React.
 //
 // confirmed = what the database is known to hold
@@ -13,6 +15,9 @@ export const EMPTY_DATA = Object.freeze({
   topics: [],
   tasks: [],
   goals: [],
+  notifications: [],
+  dashboardConfig: DEFAULT_DASHBOARD_CONFIG,
+  notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
   migrationRecord: null,
 });
 

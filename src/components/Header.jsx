@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useDevTrack } from '../hooks/useDevTrack';
 import { useAuth } from '../hooks/useAuth';
+import NotificationCenter from './NotificationCenter';
 import './Header.css';
 
 export default function Header({ onOpenMenu, title, subtitle }) {
@@ -198,6 +199,8 @@ export default function Header({ onOpenMenu, title, subtitle }) {
             </div>
           )}
         </div>
+
+        <NotificationCenter />
 
         <button
           type="button"

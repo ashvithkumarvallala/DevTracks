@@ -35,6 +35,7 @@ const EMPTY_FORM = () => ({
   target: '5',
   unit: '',
   dueDate: defaultDueDate(),
+  scheduledDate: '',
   dueTime: '',
 });
 
@@ -77,6 +78,7 @@ export default function Goals() {
       target: form.target,
       unit: form.unit,
       dueDate: form.dueDate,
+      scheduledDate: form.scheduledDate,
       dueTime: formatTimeForStorage(form.dueTime),
     });
     if (!result.ok) {
@@ -267,6 +269,19 @@ export default function Goals() {
                 className="goals-input"
                 value={form.dueDate}
                 onChange={(e) => updateForm('dueDate', e.target.value)}
+              />
+            </div>
+
+            <div className="add-goal-form__field">
+              <label htmlFor="goal-new-scheduled" className="goals-label">
+                Schedule <span className="goals-label__optional">(optional)</span>
+              </label>
+              <input
+                id="goal-new-scheduled"
+                type="date"
+                className="goals-input"
+                value={form.scheduledDate}
+                onChange={(e) => updateForm('scheduledDate', e.target.value)}
               />
             </div>
 

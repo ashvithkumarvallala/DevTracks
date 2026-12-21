@@ -21,13 +21,21 @@ const PAGE_META = {
     title: 'Learning Goals',
     subtitle: 'Weekly and monthly milestones to stay consistent',
   },
+  '/calendar': {
+    title: 'Calendar & Schedule',
+    subtitle: 'Plan deadlines and review scheduled tasks and goals',
+  },
   '/analytics': {
     title: 'Analytics',
     subtitle: 'Visualize learning velocity and category breakdowns',
   },
+  '/reports': {
+    title: 'Productivity Reports',
+    subtitle: 'Daily, weekly, and monthly summaries from your real activity',
+  },
   '/settings': {
     title: 'Settings',
-    subtitle: 'Customize your profile and theme',
+    subtitle: 'Customize profile, theme, notifications, and dashboard',
   },
 };
 

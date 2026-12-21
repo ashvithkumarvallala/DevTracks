@@ -114,6 +114,26 @@
   align-items: end;
 }
 
+.add-task-form__schedule {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.tasks-optional {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+@media (max-width: 640px) {
+  .add-task-form__schedule {
+    grid-template-columns: 1fr;
+  }
+}
+
 .add-task-form__field {
   min-width: 0;
 }

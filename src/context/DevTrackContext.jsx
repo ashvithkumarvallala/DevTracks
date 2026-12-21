@@ -1,12 +1,28 @@
-import { createContext, useContext, useEffect, useMemo, useState, useCallback, useSyncExternalStore } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useCallback,
+  useSyncExternalStore,
+} from 'react';
 import { AuthContext } from './AuthContext';
 import { supabase } from '../lib/supabaseClient';
 import { createRepository } from '../repositories';
 import { createDevTrackStore } from '../data/devTrackStore';
-import { CATEGORY_COLORS, GOAL_TIMEFRAMES } from '../utils/constants';
-import { isToday } from '../utils/dateHelpers';
+import {
+  CATEGORY_COLORS,
+  DEFAULT_DASHBOARD_CONFIG,
+  DEFAULT_NOTIFICATION_PREFS,
+  GOAL_TIMEFRAMES,
+} from '../utils/constants';
+import { isToday, parseDateInputValue } from '../utils/dateHelpers';
 import { calculateStreaks, getTodayKey } from '../utils/streakHelpers';
 import { buildActivity } from '../utils/analyticsHelpers';
+import { normalizeDashboardConfig, normalizeNotificationPrefs } from '../utils/dashboardConfig';
+import { buildReminderCandidates } from '../utils/notificationHelpers';
 
 export const DevTrackContext = createContext(null);
 
@@ -46,6 +62,13 @@ function isGoalOverdue(goal) {
   return startOfDay(due) < startOfDay(new Date());
 }
 
+function isTaskOverdue(task) {
+  if (task.completed || !task.dueDate) return false;
+  const due = new Date(task.dueDate);
+  if (Number.isNaN(due.getTime())) return false;
+  return startOfDay(due) < startOfDay(new Date());
+}
+
 // Progress as a whole percentage clamped to 0..100. A missing/zero target yields 0 (never NaN/Infinity).
 function getGoalPercentage(goal) {
   const target = Number(goal.target);
@@ -64,31 +87,6 @@ function getGoalDueTimestamp(goal) {
 function parseGoalTarget(value) {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed >= 1 ? parsed : null;
-}
-
-// Accepts 'YYYY-MM-DD' (date input) or a full ISO string. Date-only values are stored at
-// local noon so they never shift to a different calendar day across timezones.
-function parseGoalDueDate(value) {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  const trimmed = value.trim();
-
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
-  if (dateOnly) {
-    const year = Number(dateOnly[1]);
-    const month = Number(dateOnly[2]) - 1;
-    const day = Number(dateOnly[3]);
-    const date = new Date(year, month, day, 12, 0, 0, 0);
-    const isRealDate =
-      date.getFullYear() === year && date.getMonth() === month && date.getDate() === day;
-    return isRealDate ? date.toISOString() : null;
-  }
-
-  if (/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) {
-    const date = new Date(trimmed);
-    return Number.isNaN(date.getTime()) ? null : trimmed;
-  }
-
-  return null;
 }
 
 const repository = supabase ? createRepository(supabase) : null;
@@ -117,6 +115,12 @@ export function DevTrackProvider({ children }) {
   const searchQuery = searchState.userId === userId ? searchState.query : '';
   const setSearchQuery = useCallback((query) => setSearchState({ userId, query }), [userId]);
   const [migrationRequested, setMigrationRequested] = useState(null);
+  // Tracks reminder dedupeKeys already dispatched during this session to prevent
+  // duplicate writes under React StrictMode or rapid state updates.
+  const attemptedReminderKeysRef = useRef(new Set());
+  useEffect(() => {
+    attemptedReminderKeysRef.current = new Set();
+  }, [userId]);
 
   useEffect(() => {
     if (!userId) return undefined;
@@ -146,7 +150,7 @@ export function DevTrackProvider({ children }) {
   }, [store, userId]);
 
   // Local calendar day, refreshed when the day rolls over (or the tab regains focus) so that
-  // date-based stats such as the current streak stay correct without any data change.
+  // date-based stats such as the current streak and reminders stay correct without any data change.
   const [todayKey, setTodayKey] = useState(() => getTodayKey());
   useEffect(() => {
     const refreshToday = () => setTodayKey(getTodayKey());
@@ -161,6 +165,19 @@ export function DevTrackProvider({ children }) {
   }, []);
 
   const { categories, goals } = stored;
+  const notifications = useMemo(
+    () => (Array.isArray(stored.notifications) ? stored.notifications : []),
+    [stored.notifications]
+  );
+  const dashboardConfig = useMemo(
+    () => normalizeDashboardConfig(stored.dashboardConfig || DEFAULT_DASHBOARD_CONFIG),
+    [stored.dashboardConfig]
+  );
+  const notificationPrefs = useMemo(
+    () => normalizeNotificationPrefs(stored.notificationPrefs || DEFAULT_NOTIFICATION_PREFS),
+    [stored.notificationPrefs]
+  );
+
   const data = useMemo(
     () => ({ ...stored, activity: buildActivity(stored.topics, todayKey) }),
     [stored, todayKey]
@@ -178,6 +195,46 @@ export function DevTrackProvider({ children }) {
     }
     document.documentElement.setAttribute('data-theme', next || 'light');
   }, [theme]);
+
+  // Phase 5: Automatic, deduplicated in-app reminder generation
+  useEffect(() => {
+    if (status !== 'ready' || !userId || !repository || !notificationPrefs.enabled) return;
+
+    const existingKeys = new Set(notifications.map((n) => n.dedupeKey));
+    const candidates = buildReminderCandidates({
+      tasks: stored.tasks,
+      goals: stored.goals,
+      prefs: notificationPrefs,
+      now: new Date(),
+    }).filter(
+      (item) =>
+        !existingKeys.has(item.dedupeKey) &&
+        !attemptedReminderKeysRef.current.has(item.dedupeKey)
+    );
+
+    if (candidates.length === 0) return;
+
+    candidates.forEach((item) => attemptedReminderKeysRef.current.add(item.dedupeKey));
+
+    store.mutate({
+      label: 'sync reminders',
+      apply: (state) => {
+        const present = new Set((state.notifications || []).map((n) => n.dedupeKey));
+        const fresh = candidates.filter((item) => !present.has(item.dedupeKey));
+        return fresh.length
+          ? { ...state, notifications: [...fresh, ...(state.notifications || [])] }
+          : state;
+      },
+      run: () =>
+        repository.notifications.createMany(userId, candidates).then((inserted) => (state) => {
+          const present = new Set((state.notifications || []).map((n) => n.dedupeKey));
+          const fresh = inserted.filter((item) => !present.has(item.dedupeKey));
+          return fresh.length
+            ? { ...state, notifications: [...fresh, ...(state.notifications || [])] }
+            : state;
+        }),
+    });
+  }, [status, userId, stored.tasks, stored.goals, notifications, notificationPrefs, todayKey, store]);
 
   // Reads the latest optimistic state, so quick repeated clicks build on each other.
   const current = useCallback(() => store.getSnapshot().data, [store]);
@@ -374,11 +431,28 @@ export function DevTrackProvider({ children }) {
 
   const toggleTopic = useCallback((topicId) => toggleCompletion('topics', topicId), [toggleCompletion]);
 
-  // Task CRUD
+  // Task CRUD (with optional dueDate, dueTime, scheduledDate for Calendar & Reminders)
   const addTask = useCallback(
-    ({ title, category = 'General', priority = 'medium' }) => {
+    ({
+      title,
+      category = 'General',
+      priority = 'medium',
+      dueDate = '',
+      dueTime = '',
+      scheduledDate = '',
+    }) => {
       const trimmed = title.trim();
       if (!trimmed) return { ok: false, error: 'Task title is required.' };
+
+      const parsedDueDate = dueDate ? parseDateInputValue(dueDate) : null;
+      if (dueDate && !parsedDueDate) {
+        return { ok: false, error: 'Please choose a valid due date.' };
+      }
+
+      const parsedScheduledDate = scheduledDate ? parseDateInputValue(scheduledDate) : null;
+      if (scheduledDate && !parsedScheduledDate) {
+        return { ok: false, error: 'Please choose a valid scheduled date.' };
+      }
 
       if (notReady()) return notReady();
       const newTask = {
@@ -388,13 +462,20 @@ export function DevTrackProvider({ children }) {
         priority: ['high', 'medium', 'low'].includes(priority) ? priority : 'medium',
         completed: false,
         completedAt: null,
+        dueDate: parsedDueDate,
+        dueTime: typeof dueTime === 'string' ? dueTime.trim() : '',
+        scheduledDate: parsedScheduledDate,
         createdAt: new Date().toISOString(),
       };
 
       store.mutate({
         label: `add the task “${trimmed}”`,
         success: 'Task added.',
-        apply: addItem('tasks', newTask, true),
+        apply: addItem('tasks', {
+          ...newTask,
+          dueDate: newTask.dueDate ?? '',
+          scheduledDate: newTask.scheduledDate ?? '',
+        }, true),
         run: () => repository.tasks.create(userId, newTask).then((saved) => addItem('tasks', saved, true)),
       });
 
@@ -413,11 +494,43 @@ export function DevTrackProvider({ children }) {
       }
       if (updates.category !== undefined) changes.category = String(updates.category).trim() || 'General';
       if (['high', 'medium', 'low'].includes(updates.priority)) changes.priority = updates.priority;
+
+      if (updates.dueDate !== undefined) {
+        if (!updates.dueDate) {
+          changes.dueDate = null;
+        } else {
+          const parsed = parseDateInputValue(updates.dueDate);
+          if (!parsed) return { ok: false, error: 'Please choose a valid due date.' };
+          changes.dueDate = parsed;
+        }
+      }
+
+      if (updates.scheduledDate !== undefined) {
+        if (!updates.scheduledDate) {
+          changes.scheduledDate = null;
+        } else {
+          const parsed = parseDateInputValue(updates.scheduledDate);
+          if (!parsed) return { ok: false, error: 'Please choose a valid scheduled date.' };
+          changes.scheduledDate = parsed;
+        }
+      }
+
+      if (updates.dueTime !== undefined) {
+        changes.dueTime = typeof updates.dueTime === 'string' ? updates.dueTime.trim() : '';
+      }
+
       if (!Object.keys(changes).length) return { ok: true };
+
+      const optimisticChanges = {
+        ...changes,
+        ...(changes.dueDate === null ? { dueDate: '' } : {}),
+        ...(changes.scheduledDate === null ? { scheduledDate: '' } : {}),
+      };
+
       store.mutate({
         label: 'update the task',
         success: 'Task updated.',
-        apply: patchItem('tasks', taskId, changes),
+        apply: patchItem('tasks', taskId, optimisticChanges),
         run: () => repository.tasks.update(userId, taskId, changes).then(() => undefined),
       });
       return { ok: true };
@@ -440,9 +553,9 @@ export function DevTrackProvider({ children }) {
 
   const toggleTask = useCallback((taskId) => toggleCompletion('tasks', taskId), [toggleCompletion]);
 
-  // Goal CRUD
+  // Goal CRUD (with optional scheduledDate for Calendar)
   const addGoal = useCallback(
-    ({ title, timeframe = 'Weekly', target, unit = '', dueDate, dueTime = '' }) => {
+    ({ title, timeframe = 'Weekly', target, unit = '', dueDate, dueTime = '', scheduledDate = '' }) => {
       const trimmed = typeof title === 'string' ? title.trim() : '';
       if (!trimmed) return { ok: false, error: 'Goal title is required.' };
 
@@ -455,8 +568,13 @@ export function DevTrackProvider({ children }) {
         return { ok: false, error: 'Target must be a whole number of at least 1.' };
       }
 
-      const parsedDueDate = parseGoalDueDate(dueDate);
+      const parsedDueDate = parseDateInputValue(dueDate);
       if (!parsedDueDate) return { ok: false, error: 'Please choose a valid due date.' };
+
+      const parsedScheduledDate = scheduledDate ? parseDateInputValue(scheduledDate) : null;
+      if (scheduledDate && !parsedScheduledDate) {
+        return { ok: false, error: 'Please choose a valid scheduled date.' };
+      }
 
       if (notReady()) return notReady();
       const newGoal = {
@@ -468,13 +586,17 @@ export function DevTrackProvider({ children }) {
         unit: (typeof unit === 'string' && unit.trim()) || 'items',
         dueDate: parsedDueDate,
         dueTime: typeof dueTime === 'string' ? dueTime.trim() : '',
+        scheduledDate: parsedScheduledDate,
         createdAt: new Date().toISOString(),
       };
 
       store.mutate({
         label: `add the goal “${trimmed}”`,
         success: 'Goal added.',
-        apply: addItem('goals', newGoal, true),
+        apply: addItem('goals', {
+          ...newGoal,
+          scheduledDate: newGoal.scheduledDate ?? '',
+        }, true),
         run: () => repository.goals.create(userId, newGoal).then((saved) => addItem('goals', saved, true)),
       });
 
@@ -521,13 +643,25 @@ export function DevTrackProvider({ children }) {
       }
 
       if (updates.dueDate !== undefined) {
-        const parsedDueDate = parseGoalDueDate(updates.dueDate);
+        const parsedDueDate = parseDateInputValue(updates.dueDate);
         if (!parsedDueDate) return { ok: false, error: 'Please choose a valid due date.' };
         changes.dueDate = parsedDueDate;
       }
 
       if (updates.dueTime !== undefined) {
         changes.dueTime = typeof updates.dueTime === 'string' ? updates.dueTime.trim() : '';
+      }
+
+      if (updates.scheduledDate !== undefined) {
+        if (!updates.scheduledDate) {
+          changes.scheduledDate = null;
+        } else {
+          const parsedScheduledDate = parseDateInputValue(updates.scheduledDate);
+          if (!parsedScheduledDate) {
+            return { ok: false, error: 'Please choose a valid scheduled date.' };
+          }
+          changes.scheduledDate = parsedScheduledDate;
+        }
       }
 
       if (notReady()) return notReady();
@@ -542,10 +676,15 @@ export function DevTrackProvider({ children }) {
       }
       if (!Object.keys(changes).length) return { ok: true };
 
+      const optimisticChanges = {
+        ...changes,
+        ...(changes.scheduledDate === null ? { scheduledDate: '' } : {}),
+      };
+
       store.mutate({
         label: `update the goal “${goal.title}”`,
         success: 'Goal updated.',
-        apply: patchItem('goals', goalId, changes),
+        apply: patchItem('goals', goalId, optimisticChanges),
         run: () => repository.goals.update(userId, goalId, changes).then(() => undefined),
       });
 
@@ -592,6 +731,123 @@ export function DevTrackProvider({ children }) {
     [store, userId, current, notReady]
   );
 
+  // Phase 5: Notifications actions
+  const markNotificationRead = useCallback(
+    (id) => {
+      if (notReady()) return;
+      const target = (current().notifications || []).find((n) => n.id === id);
+      if (!target || target.isRead) return;
+      const readAt = new Date().toISOString();
+      store.mutate({
+        label: 'mark the notification as read',
+        apply: patchItem('notifications', id, { isRead: true, readAt }),
+        run: () =>
+          repository.notifications
+            .markRead(userId, id, readAt)
+            .then((saved) => patchItem('notifications', id, saved)),
+      });
+    },
+    [store, userId, current, notReady]
+  );
+
+  const markAllNotificationsRead = useCallback(() => {
+    if (notReady()) return;
+    const hasUnread = (current().notifications || []).some((n) => !n.isRead);
+    if (!hasUnread) return;
+    const readAt = new Date().toISOString();
+    store.mutate({
+      label: 'mark notifications as read',
+      success: 'All notifications marked as read.',
+      apply: (state) => ({
+        ...state,
+        notifications: (state.notifications || []).map((n) =>
+          n.isRead ? n : { ...n, isRead: true, readAt }
+        ),
+      }),
+      run: () => repository.notifications.markAllRead(userId, readAt).then(() => undefined),
+    });
+  }, [store, userId, current, notReady]);
+
+  const deleteNotification = useCallback(
+    (id) => {
+      if (notReady()) return;
+      store.mutate({
+        label: 'remove the notification',
+        apply: removeItem('notifications', id),
+        run: () => repository.notifications.remove(userId, id),
+      });
+    },
+    [store, userId, notReady]
+  );
+
+  const clearNotifications = useCallback(() => {
+    if (notReady()) return;
+    if ((current().notifications || []).length === 0) return;
+    store.mutate({
+      label: 'clear notifications',
+      success: 'Notifications cleared.',
+      apply: (state) => ({ ...state, notifications: [] }),
+      run: () => repository.notifications.clearAll(userId).then(() => undefined),
+    });
+  }, [store, userId, current, notReady]);
+
+  // Phase 5: Personalization & Notification preferences actions
+  const updateDashboardConfig = useCallback(
+    (nextConfig) => {
+      if (notReady()) return notReady();
+      const normalized = normalizeDashboardConfig(nextConfig);
+      store.mutate({
+        label: 'save dashboard layout',
+        success: 'Dashboard preferences saved.',
+        apply: (state) => ({ ...state, dashboardConfig: normalized }),
+        run: () =>
+          repository.userPreferences
+            .save(userId, { dashboardConfig: normalized })
+            .then((saved) => (state) => ({ ...state, dashboardConfig: saved.dashboardConfig })),
+      });
+      return { ok: true };
+    },
+    [store, userId, notReady]
+  );
+
+  const resetDashboardConfig = useCallback(() => {
+    if (notReady()) return notReady();
+    const defaults = normalizeDashboardConfig(DEFAULT_DASHBOARD_CONFIG);
+    store.mutate({
+      label: 'reset dashboard layout',
+      success: 'Dashboard reset to default layout.',
+      apply: (state) => ({ ...state, dashboardConfig: defaults }),
+      run: () =>
+        repository.userPreferences
+          .save(userId, { dashboardConfig: defaults })
+          .then((saved) => (state) => ({ ...state, dashboardConfig: saved.dashboardConfig })),
+    });
+    return { ok: true };
+  }, [store, userId, notReady]);
+
+  const updateNotificationPrefs = useCallback(
+    (nextPrefs) => {
+      if (notReady()) return notReady();
+      const normalized = normalizeNotificationPrefs(nextPrefs);
+      // Allow newly enabled reminder rules to generate immediately without requiring reload
+      attemptedReminderKeysRef.current = new Set();
+      store.mutate({
+        label: 'save notification preferences',
+        success: 'Notification preferences saved.',
+        apply: (state) => ({ ...state, notificationPrefs: normalized }),
+        run: () =>
+          repository.userPreferences
+            .save(userId, { notificationPrefs: normalized })
+            .then((saved) => (state) => ({
+              ...state,
+              notificationPrefs: saved.notificationPrefs,
+            })),
+      });
+      return { ok: true };
+    },
+    [store, userId, notReady]
+  );
+
   const updateProfile = useCallback(
     ({ name, role }) => {
       const changes = { name: String(name ?? '').trim(), role: String(role ?? '').trim() };
@@ -632,6 +888,7 @@ export function DevTrackProvider({ children }) {
     const totalTasks = data.tasks.length;
     const completedTasks = data.tasks.filter((t) => t.completed).length;
     const pendingTasks = totalTasks - completedTasks;
+    const overdueTasks = data.tasks.filter(isTaskOverdue).length;
     const taskCompletionRate = totalTasks
       ? Math.round((completedTasks / totalTasks) * 100)
       : 0;
@@ -683,9 +940,10 @@ export function DevTrackProvider({ children }) {
         };
       });
 
-    const todaysTasks = data.tasks.filter((t) => isToday(t.createdAt));
+    const todaysTasks = data.tasks.filter(
+      (t) => isToday(t.scheduledDate) || isToday(t.dueDate) || isToday(t.createdAt)
+    );
 
-    // Activity streaks derived from topic/task completion timestamps (see streakHelpers.js)
     const streakInfo = calculateStreaks({
       topics: data.topics,
       tasks: data.tasks,
@@ -702,8 +960,6 @@ export function DevTrackProvider({ children }) {
       ? Math.round((completedGoals / totalGoals) * 100)
       : 0;
 
-    // Active (not completed) goals, earliest due date first; invalid/missing dates last.
-    // Array.prototype.sort is stable, so goals with equal dates keep their stored order.
     const upcomingGoals = goals
       .filter((g) => !isGoalCompleted(g))
       .map((g) => ({
@@ -718,6 +974,9 @@ export function DevTrackProvider({ children }) {
         return aTime < bTime ? -1 : 1;
       });
 
+    const unreadNotificationCount = notifications.filter((n) => !n.isRead).length;
+    const overdueTotal = overdueTasks + overdueGoals;
+
     return {
       totalTopics,
       completedTopics,
@@ -726,6 +985,8 @@ export function DevTrackProvider({ children }) {
       totalTasks,
       completedTasks,
       pendingTasks,
+      overdueTasks,
+      overdueTotal,
       taskCompletionRate,
       prioritizedRate,
       additionalRate,
@@ -746,14 +1007,18 @@ export function DevTrackProvider({ children }) {
       monthlyGoals,
       goalCompletionRate,
       upcomingGoals,
+      unreadNotificationCount,
     };
-  }, [data, categories, goals, todayKey]);
+  }, [data, categories, goals, notifications, todayKey]);
 
   const value = useMemo(
     () => ({
       data,
       categories,
       goals,
+      notifications,
+      dashboardConfig,
+      notificationPrefs,
       stats,
       searchQuery,
       setSearchQuery,
@@ -770,6 +1035,13 @@ export function DevTrackProvider({ children }) {
       updateGoal,
       deleteGoal,
       updateGoalProgress,
+      markNotificationRead,
+      markAllNotificationsRead,
+      deleteNotification,
+      clearNotifications,
+      updateDashboardConfig,
+      resetDashboardConfig,
+      updateNotificationPrefs,
       updateUsername,
       resetAllData,
       updateCategory,
@@ -790,23 +1062,15 @@ export function DevTrackProvider({ children }) {
       closeMigration: () => setMigrationRequested(null),
     }),
     [
-      updateCategory,
-      deleteCategory,
-      updateTask,
-      updateProfile,
-      userId,
-      status,
-      loadError,
-      saving,
-      notices,
-      store,
-      migrationRequested,
-      setSearchQuery,
       data,
       categories,
       goals,
+      notifications,
+      dashboardConfig,
+      notificationPrefs,
       stats,
       searchQuery,
+      setSearchQuery,
       toggleTheme,
       addCategory,
       addTopic,
@@ -820,8 +1084,26 @@ export function DevTrackProvider({ children }) {
       updateGoal,
       deleteGoal,
       updateGoalProgress,
+      markNotificationRead,
+      markAllNotificationsRead,
+      deleteNotification,
+      clearNotifications,
+      updateDashboardConfig,
+      resetDashboardConfig,
+      updateNotificationPrefs,
       updateUsername,
       resetAllData,
+      updateCategory,
+      deleteCategory,
+      updateTask,
+      updateProfile,
+      userId,
+      status,
+      loadError,
+      saving,
+      notices,
+      store,
+      migrationRequested,
     ]
   );
 

@@ -9,6 +9,7 @@ const MAX_VISIBLE_GOALS = 4;
 export default function UpcomingGoalsPanel({
   goals = [],
   summary = { total: 0, active: 0, completed: 0, overdue: 0 },
+  showSummary = true,
 }) {
   const navigate = useNavigate();
   const visibleGoals = goals.slice(0, MAX_VISIBLE_GOALS);
@@ -26,7 +27,7 @@ export default function UpcomingGoalsPanel({
       <div className="side-section__header">
         <div>
           <h2 className="side-section__title">Upcoming goals</h2>
-          {summary.total > 0 && (
+          {showSummary && summary.total > 0 && (
             <p className="side-section__subtitle side-section__stats">
               <span>{summary.active} active</span>
               <span aria-hidden="true">·</span>

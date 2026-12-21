@@ -9,7 +9,9 @@ import Dashboard from './pages/Dashboard';
 import Learning from './pages/Learning';
 import Tasks from './pages/Tasks';
 import Goals from './pages/Goals';
+import Calendar from './pages/Calendar';
 import Analytics from './pages/Analytics';
+import Reports from './pages/Reports';
 import Settings from './pages/Settings';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
@@ -42,7 +44,9 @@ export default function App() {
                 <Route path="/learning" element={<Learning />} />
                 <Route path="/tasks" element={<Tasks />} />
                 <Route path="/goals" element={<Goals />} />
+                <Route path="/calendar" element={<Calendar />} />
                 <Route path="/analytics" element={<Analytics />} />
+                <Route path="/reports" element={<Reports />} />
                 <Route path="/settings" element={<Settings />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Route>

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useDevTrack } from '../hooks/useDevTrack';
 import { TASK_PRIORITIES } from '../utils/constants';
+import { formatTimeForStorage } from '../utils/dateHelpers';
 import TaskCard from '../components/TaskCard';
 import ProgressBar from '../components/ProgressBar';
 import './Tasks.css';
@@ -34,6 +35,9 @@ export default function Tasks() {
     categories[0]?.id === 'dsa' ? 'DSA' : categories[0]?.name || 'General'
   );
   const [priority, setPriority] = useState('medium');
+  const [dueDate, setDueDate] = useState('');
+  const [scheduledDate, setScheduledDate] = useState('');
+  const [dueTime, setDueTime] = useState('');
   const [filter, setFilter] = useState('all');
   const [error, setError] = useState('');
 
@@ -56,13 +60,23 @@ export default function Tasks() {
       return;
     }
 
-    const result = addTask({ title: trimmed, category, priority });
+    const result = addTask({
+      title: trimmed,
+      category,
+      priority,
+      dueDate,
+      scheduledDate,
+      dueTime: formatTimeForStorage(dueTime),
+    });
     if (!result.ok) {
       setError(result.error);
       return;
     }
 
     setTitle('');
+    setDueDate('');
+    setScheduledDate('');
+    setDueTime('');
     setError('');
   };
 
@@ -199,6 +213,47 @@ export default function Tasks() {
               <Plus size={17} strokeWidth={2.4} />
               <span>Add Task</span>
             </button>
+          </div>
+
+          <div className="add-task-form__schedule">
+            <div className="add-task-form__field">
+              <label htmlFor="task-scheduled-date" className="tasks-label">
+                Scheduled date <span className="tasks-optional">(optional)</span>
+              </label>
+              <input
+                id="task-scheduled-date"
+                type="date"
+                className="tasks-input"
+                value={scheduledDate}
+                onChange={(e) => setScheduledDate(e.target.value)}
+              />
+            </div>
+
+            <div className="add-task-form__field">
+              <label htmlFor="task-due-date" className="tasks-label">
+                Due date <span className="tasks-optional">(optional)</span>
+              </label>
+              <input
+                id="task-due-date"
+                type="date"
+                className="tasks-input"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+              />
+            </div>
+
+            <div className="add-task-form__field">
+              <label htmlFor="task-due-time" className="tasks-label">
+                Due time <span className="tasks-optional">(optional)</span>
+              </label>
+              <input
+                id="task-due-time"
+                type="time"
+                className="tasks-input"
+                value={dueTime}
+                onChange={(e) => setDueTime(e.target.value)}
+              />
+            </div>
           </div>
 
           {error && (
