@@ -294,7 +294,11 @@ export default function Learning() {
 
   const query = searchQuery.trim().toLowerCase();
   const visibleCategories = stats.categoryProgress.filter((cat) => {
-    const matchesTab = selectedCategoryId === 'all' || cat.id === selectedCategoryId;
+    const matchesTab =
+      selectedCategoryId === 'all' ||
+      cat.id === selectedCategoryId ||
+      // The selected category was not saved and has been rolled back: show everything.
+      !stats.categoryProgress.some((c) => c.id === selectedCategoryId);
     if (!matchesTab) return false;
     if (!query) return true;
     return (

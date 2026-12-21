@@ -16,6 +16,7 @@ const SERIES = [
   { key: 'web', label: 'Web Dev', color: '#F5B718' },
   { key: 'dsa', label: 'DSA Practice', color: '#F06438' },
   { key: 'ml', label: 'Machine Learning', color: '#19C893' },
+  { key: 'other', label: 'Other', color: '#7C3AED' },
 ];
 
 function CustomTooltip({ active, payload, label, unit }) {
@@ -79,7 +80,7 @@ export default function LearningChart({ activity }) {
       <div className="chart-card__header">
         <div>
           <h2 className="chart-card__title">Focusing</h2>
-          <p className="chart-card__subtitle">Productivity & learning hours analytics</p>
+          <p className="chart-card__subtitle">Estimated hours of topics you completed</p>
         </div>
 
         <div className="chart-card__controls">

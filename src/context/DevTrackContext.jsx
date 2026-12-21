@@ -1,10 +1,12 @@
-import { createContext, useEffect, useMemo, useState, useCallback } from 'react';
-import { useLocalStorage } from '../hooks/useLocalStorage';
-import { INITIAL_STATE } from '../utils/seedData';
-import { LEARNING_CATEGORIES, CATEGORY_COLORS, GOAL_TIMEFRAMES } from '../utils/constants';
-import { clearStorage } from '../utils/storage';
+import { createContext, useContext, useEffect, useMemo, useState, useCallback, useSyncExternalStore } from 'react';
+import { AuthContext } from './AuthContext';
+import { supabase } from '../lib/supabaseClient';
+import { createRepository } from '../repositories';
+import { createDevTrackStore } from '../data/devTrackStore';
+import { CATEGORY_COLORS, GOAL_TIMEFRAMES } from '../utils/constants';
 import { isToday } from '../utils/dateHelpers';
 import { calculateStreaks, getTodayKey } from '../utils/streakHelpers';
+import { buildActivity } from '../utils/analyticsHelpers';
 
 export const DevTrackContext = createContext(null);
 
@@ -21,11 +23,6 @@ function buildShortLabel(name) {
       .join('');
   }
   return name.trim().slice(0, 3).replace(/\s+/g, '');
-}
-
-// Goal helpers — tolerant of older saved LocalStorage data (missing/malformed goals)
-function normalizeGoals(goals) {
-  return Array.isArray(goals) ? goals : [];
 }
 
 // A goal is completed when progress reaches its target. A missing/zero target never counts as completed.
@@ -94,9 +91,59 @@ function parseGoalDueDate(value) {
   return null;
 }
 
+const repository = supabase ? createRepository(supabase) : null;
+const THEME_KEY = 'devtrack_theme'; // lets the login screen keep the last used theme
+
+// Optimistic list edits. Each one is safe to apply more than once.
+const addItem = (key, item, atStart) => (state) => {
+  const rest = state[key].filter((x) => x.id !== item.id);
+  return { ...state, [key]: atStart ? [item, ...rest] : [...rest, item] };
+};
+const patchItem = (key, id, changes) => (state) => ({
+  ...state,
+  [key]: state[key].map((x) => (x.id === id ? { ...x, ...changes } : x)),
+});
+const removeItem = (key, id) => (state) => ({ ...state, [key]: state[key].filter((x) => x.id !== id) });
+
 export function DevTrackProvider({ children }) {
-  const [data, setData] = useLocalStorage(INITIAL_STATE);
-  const [searchQuery, setSearchQuery] = useState('');
+  // AuthContext is absent on the configuration-error screen.
+  const userId = useContext(AuthContext)?.user?.id ?? null;
+  // A new user gets a brand-new, empty store during the same render, so another
+  // account's data can never be shown, not even for one frame.
+  const store = useMemo(() => createDevTrackStore({ userId, repo: repository }), [userId]);
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { data: stored, status, loadError, saving, notices } = snapshot;
+  const [searchState, setSearchState] = useState({ userId, query: '' });
+  const searchQuery = searchState.userId === userId ? searchState.query : '';
+  const setSearchQuery = useCallback((query) => setSearchState({ userId, query }), [userId]);
+  const [migrationRequested, setMigrationRequested] = useState(null);
+
+  useEffect(() => {
+    if (!userId) return undefined;
+    store.start();
+    let lastRefresh = Date.now();
+    // Pick up changes made on another device when the tab is used again.
+    const refresh = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastRefresh < 30000) return;
+      lastRefresh = Date.now();
+      store.reload({ silent: true });
+    };
+    const warnIfSaving = (event) => {
+      if (store.getSnapshot().saving) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('beforeunload', warnIfSaving);
+    return () => {
+      store.stop();
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('beforeunload', warnIfSaving);
+    };
+  }, [store, userId]);
 
   // Local calendar day, refreshed when the day rolls over (or the tab regains focus) so that
   // date-based stats such as the current streak stay correct without any data change.
@@ -113,32 +160,41 @@ export function DevTrackProvider({ children }) {
     };
   }, []);
 
-  // Ensure older saved LocalStorage data without `categories` keeps working seamlessly
-  const categories = useMemo(
-    () => (Array.isArray(data.categories) && data.categories.length > 0
-      ? data.categories
-      : LEARNING_CATEGORIES),
-    [data.categories]
+  const { categories, goals } = stored;
+  const data = useMemo(
+    () => ({ ...stored, activity: buildActivity(stored.topics, todayKey) }),
+    [stored, todayKey]
   );
 
-  // Always an array, even if older saved LocalStorage data has no (or malformed) `goals`
-  const goals = useMemo(() => normalizeGoals(data.goals), [data.goals]);
-
   // Apply theme attribute to root html element for CSS variables
+  const theme = status === 'ready' ? stored.preferences.theme : null;
   useEffect(() => {
-    const theme = data.preferences?.theme || 'light';
-    document.documentElement.setAttribute('data-theme', theme);
-  }, [data.preferences?.theme]);
+    let next = theme;
+    try {
+      if (next) window.localStorage.setItem(THEME_KEY, next);
+      else next = window.localStorage.getItem(THEME_KEY);
+    } catch {
+      /* theme caching is optional */
+    }
+    document.documentElement.setAttribute('data-theme', next || 'light');
+  }, [theme]);
+
+  // Reads the latest optimistic state, so quick repeated clicks build on each other.
+  const current = useCallback(() => store.getSnapshot().data, [store]);
+  const notReady = useCallback(
+    () => (store.getSnapshot().status === 'ready' ? null : { ok: false, error: 'Your data is still loading.' }),
+    [store]
+  );
 
   const toggleTheme = useCallback(() => {
-    setData((prev) => ({
-      ...prev,
-      preferences: {
-        ...prev.preferences,
-        theme: prev.preferences?.theme === 'dark' ? 'light' : 'dark',
-      },
-    }));
-  }, [setData]);
+    if (notReady()) return;
+    const next = current().preferences.theme === 'dark' ? 'light' : 'dark';
+    store.mutate({
+      label: 'save the theme',
+      apply: (state) => ({ ...state, preferences: { ...state.preferences, theme: next } }),
+      run: () => repository.profiles.update(userId, { theme: next }),
+    });
+  }, [store, userId, current, notReady]);
 
   // Category CRUD
   const addCategory = useCallback(
@@ -146,9 +202,9 @@ export function DevTrackProvider({ children }) {
       const trimmed = name.trim();
       if (!trimmed) return { ok: false, error: 'Category name is required.' };
 
-      const existing = Array.isArray(data.categories) && data.categories.length > 0
-        ? data.categories
-        : LEARNING_CATEGORIES;
+      if (notReady()) return notReady();
+      if (trimmed.length > 200) return { ok: false, error: 'Category name is too long.' };
+      const existing = current().categories;
       const duplicate = existing.some(
         (cat) => cat.name.toLowerCase() === trimmed.toLowerCase()
       );
@@ -167,19 +223,61 @@ export function DevTrackProvider({ children }) {
         shortLabel: buildShortLabel(trimmed),
       };
 
-      setData((prev) => {
-        const currentCategories = Array.isArray(prev.categories) && prev.categories.length > 0
-          ? prev.categories
-          : LEARNING_CATEGORIES;
-        return {
-          ...prev,
-          categories: [...currentCategories, newCategory],
-        };
+      newCategory.sortOrder = existing.reduce((max, c) => Math.max(max, c.sortOrder ?? 0), -1) + 1;
+      store.mutate({
+        label: `add the category “${trimmed}”`,
+        success: 'Category added.',
+        apply: addItem('categories', newCategory),
+        run: () => repository.categories.create(userId, newCategory).then(() => undefined),
       });
 
       return { ok: true, category: newCategory };
     },
-    [data.categories, setData]
+    [store, userId, current, notReady]
+  );
+
+  const updateCategory = useCallback(
+    (categoryId, updates = {}) => {
+      if (notReady()) return notReady();
+      const changes = {};
+      if (updates.name !== undefined) {
+        const name = String(updates.name).trim();
+        if (!name || name.length > 200) return { ok: false, error: 'Category name is required (200 characters at most).' };
+        if (current().categories.some((c) => c.id !== categoryId && c.name.toLowerCase() === name.toLowerCase())) {
+          return { ok: false, error: 'A category with this name already exists.' };
+        }
+        changes.name = name;
+        changes.shortLabel = buildShortLabel(name);
+      }
+      if (updates.color !== undefined) changes.color = updates.color;
+      if (!Object.keys(changes).length) return { ok: true };
+      store.mutate({
+        label: 'update the category',
+        success: 'Category updated.',
+        apply: patchItem('categories', categoryId, changes),
+        run: () => repository.categories.update(userId, categoryId, changes).then(() => undefined),
+      });
+      return { ok: true };
+    },
+    [store, userId, current, notReady]
+  );
+
+  // Refused while the category still has topics, so nothing is removed by cascade.
+  const deleteCategory = useCallback(
+    (categoryId) => {
+      if (notReady()) return notReady();
+      if (current().topics.some((t) => t.categoryId === categoryId)) {
+        return { ok: false, error: 'Delete the topics in this category first.' };
+      }
+      store.mutate({
+        label: 'delete the category',
+        success: 'Category deleted.',
+        apply: removeItem('categories', categoryId),
+        run: () => repository.categories.remove(userId, categoryId),
+      });
+      return { ok: true };
+    },
+    [store, userId, current, notReady]
   );
 
   // Topic CRUD
@@ -189,6 +287,7 @@ export function DevTrackProvider({ children }) {
       if (!trimmed) return { ok: false, error: 'Topic name is required.' };
       if (!categoryId) return { ok: false, error: 'Please select a category.' };
 
+      if (notReady()) return notReady();
       const parsedHours = Math.max(0.5, Number(hours) || 1);
       const newTopic = {
         id: createId('topic'),
@@ -200,14 +299,16 @@ export function DevTrackProvider({ children }) {
         createdAt: new Date().toISOString(),
       };
 
-      setData((prev) => ({
-        ...prev,
-        topics: [...prev.topics, newTopic],
-      }));
+      store.mutate({
+        label: `add the topic “${trimmed}”`,
+        success: 'Topic added.',
+        apply: addItem('topics', newTopic),
+        run: () => repository.topics.create(userId, newTopic).then((saved) => addItem('topics', saved)),
+      });
 
       return { ok: true, topic: newTopic };
     },
-    [setData]
+    [store, userId, notReady]
   );
 
   const updateTopic = useCallback(
@@ -216,54 +317,62 @@ export function DevTrackProvider({ children }) {
       if (typeof updates.title === 'string' && !trimmed) {
         return { ok: false, error: 'Topic name cannot be empty.' };
       }
+      if (notReady()) return notReady();
+      const topic = current().topics.find((t) => t.id === topicId);
+      if (!topic) return { ok: false, error: 'This topic no longer exists.' };
 
-      setData((prev) => ({
-        ...prev,
-        topics: prev.topics.map((topic) =>
-          topic.id === topicId
-            ? {
-                ...topic,
-                ...(typeof updates.title === 'string' ? { title: trimmed } : {}),
-                ...(updates.hours !== undefined
-                  ? { hours: Math.max(0.5, Number(updates.hours) || topic.hours) }
-                  : {}),
-              }
-            : topic
-        ),
-      }));
+      const changes = {
+        ...(typeof updates.title === 'string' ? { title: trimmed } : {}),
+        ...(updates.hours !== undefined
+          ? { hours: Math.max(0.5, Number(updates.hours) || topic.hours) }
+          : {}),
+      };
+      if (!Object.keys(changes).length) return { ok: true };
+      store.mutate({
+        label: `update the topic “${topic.title}”`,
+        success: 'Topic updated.',
+        apply: patchItem('topics', topicId, changes),
+        run: () => repository.topics.update(userId, topicId, changes).then(() => undefined),
+      });
 
       return { ok: true };
     },
-    [setData]
+    [store, userId, current, notReady]
   );
 
   const deleteTopic = useCallback(
     (topicId) => {
-      setData((prev) => ({
-        ...prev,
-        topics: prev.topics.filter((topic) => topic.id !== topicId),
-      }));
+      if (notReady()) return;
+      store.mutate({
+        label: 'delete the topic',
+        success: 'Topic deleted.',
+        apply: removeItem('topics', topicId),
+        run: () => repository.topics.remove(userId, topicId),
+      });
     },
-    [setData]
+    [store, userId, notReady]
   );
 
-  const toggleTopic = useCallback(
-    (topicId) => {
-      setData((prev) => ({
-        ...prev,
-        topics: prev.topics.map((topic) =>
-          topic.id === topicId
-            ? {
-                ...topic,
-                completed: !topic.completed,
-                completedAt: !topic.completed ? new Date().toISOString() : null,
-              }
-            : topic
-        ),
-      }));
+  const toggleCompletion = useCallback(
+    (key, id) => {
+      if (notReady()) return;
+      const item = current()[key].find((x) => x.id === id);
+      if (!item) return;
+      const completed = !item.completed;
+      const completedAt = completed ? new Date().toISOString() : null;
+      store.mutate({
+        label: `update “${item.title}”`,
+        apply: patchItem(key, id, { completed, completedAt }),
+        run: () =>
+          repository[key]
+            .setCompleted(userId, id, completed, completedAt)
+            .then((saved) => patchItem(key, id, saved)),
+      });
     },
-    [setData]
+    [store, userId, current, notReady]
   );
+
+  const toggleTopic = useCallback((topicId) => toggleCompletion('topics', topicId), [toggleCompletion]);
 
   // Task CRUD
   const addTask = useCallback(
@@ -271,6 +380,7 @@ export function DevTrackProvider({ children }) {
       const trimmed = title.trim();
       if (!trimmed) return { ok: false, error: 'Task title is required.' };
 
+      if (notReady()) return notReady();
       const newTask = {
         id: createId('task'),
         title: trimmed,
@@ -281,43 +391,54 @@ export function DevTrackProvider({ children }) {
         createdAt: new Date().toISOString(),
       };
 
-      setData((prev) => ({
-        ...prev,
-        tasks: [newTask, ...prev.tasks],
-      }));
+      store.mutate({
+        label: `add the task “${trimmed}”`,
+        success: 'Task added.',
+        apply: addItem('tasks', newTask, true),
+        run: () => repository.tasks.create(userId, newTask).then((saved) => addItem('tasks', saved, true)),
+      });
 
       return { ok: true, task: newTask };
     },
-    [setData]
+    [store, userId, notReady]
+  );
+
+  const updateTask = useCallback(
+    (taskId, updates = {}) => {
+      if (notReady()) return notReady();
+      const changes = {};
+      if (updates.title !== undefined) {
+        changes.title = String(updates.title).trim();
+        if (!changes.title) return { ok: false, error: 'Task title is required.' };
+      }
+      if (updates.category !== undefined) changes.category = String(updates.category).trim() || 'General';
+      if (['high', 'medium', 'low'].includes(updates.priority)) changes.priority = updates.priority;
+      if (!Object.keys(changes).length) return { ok: true };
+      store.mutate({
+        label: 'update the task',
+        success: 'Task updated.',
+        apply: patchItem('tasks', taskId, changes),
+        run: () => repository.tasks.update(userId, taskId, changes).then(() => undefined),
+      });
+      return { ok: true };
+    },
+    [store, userId, notReady]
   );
 
   const deleteTask = useCallback(
     (taskId) => {
-      setData((prev) => ({
-        ...prev,
-        tasks: prev.tasks.filter((task) => task.id !== taskId),
-      }));
+      if (notReady()) return;
+      store.mutate({
+        label: 'delete the task',
+        success: 'Task deleted.',
+        apply: removeItem('tasks', taskId),
+        run: () => repository.tasks.remove(userId, taskId),
+      });
     },
-    [setData]
+    [store, userId, notReady]
   );
 
-  const toggleTask = useCallback(
-    (taskId) => {
-      setData((prev) => ({
-        ...prev,
-        tasks: prev.tasks.map((task) => {
-          if (task.id !== taskId) return task;
-          const completed = !task.completed;
-          return {
-            ...task,
-            completed,
-            completedAt: completed ? new Date().toISOString() : null,
-          };
-        }),
-      }));
-    },
-    [setData]
-  );
+  const toggleTask = useCallback((taskId) => toggleCompletion('tasks', taskId), [toggleCompletion]);
 
   // Goal CRUD
   const addGoal = useCallback(
@@ -337,6 +458,7 @@ export function DevTrackProvider({ children }) {
       const parsedDueDate = parseGoalDueDate(dueDate);
       if (!parsedDueDate) return { ok: false, error: 'Please choose a valid due date.' };
 
+      if (notReady()) return notReady();
       const newGoal = {
         id: createId('goal'),
         title: trimmed,
@@ -349,14 +471,16 @@ export function DevTrackProvider({ children }) {
         createdAt: new Date().toISOString(),
       };
 
-      setData((prev) => ({
-        ...prev,
-        goals: [newGoal, ...normalizeGoals(prev.goals)],
-      }));
+      store.mutate({
+        label: `add the goal “${trimmed}”`,
+        success: 'Goal added.',
+        apply: addItem('goals', newGoal, true),
+        run: () => repository.goals.create(userId, newGoal).then((saved) => addItem('goals', saved, true)),
+      });
 
       return { ok: true, goal: newGoal };
     },
-    [setData]
+    [store, userId, notReady]
   );
 
   const updateGoal = useCallback(
@@ -406,37 +530,41 @@ export function DevTrackProvider({ children }) {
         changes.dueTime = typeof updates.dueTime === 'string' ? updates.dueTime.trim() : '';
       }
 
-      const touchesProgress = 'target' in changes || 'current' in changes;
+      if (notReady()) return notReady();
+      const goal = current().goals.find((g) => g.id === goalId);
+      if (!goal) return { ok: false, error: 'This goal no longer exists.' };
 
-      setData((prev) => ({
-        ...prev,
-        goals: normalizeGoals(prev.goals).map((goal) => {
-          if (goal.id !== goalId) return goal;
-          const merged = { ...goal, ...changes };
-          // Keep progress within 0..target whenever target or progress is edited
-          if (touchesProgress) {
-            const target = Number(merged.target);
-            if (target > 0) {
-              merged.current = Math.max(0, Math.min(target, Number(merged.current) || 0));
-            }
-          }
-          return merged;
-        }),
-      }));
+      // Keep progress within 0..target whenever target or progress is edited
+      if ('target' in changes || 'current' in changes) {
+        const merged = { ...goal, ...changes };
+        const target = Number(merged.target);
+        if (target > 0) changes.current = Math.max(0, Math.min(target, Number(merged.current) || 0));
+      }
+      if (!Object.keys(changes).length) return { ok: true };
+
+      store.mutate({
+        label: `update the goal “${goal.title}”`,
+        success: 'Goal updated.',
+        apply: patchItem('goals', goalId, changes),
+        run: () => repository.goals.update(userId, goalId, changes).then(() => undefined),
+      });
 
       return { ok: true };
     },
-    [setData]
+    [store, userId, current, notReady]
   );
 
   const deleteGoal = useCallback(
     (goalId) => {
-      setData((prev) => ({
-        ...prev,
-        goals: normalizeGoals(prev.goals).filter((goal) => goal.id !== goalId),
-      }));
+      if (notReady()) return;
+      store.mutate({
+        label: 'delete the goal',
+        success: 'Goal deleted.',
+        apply: removeItem('goals', goalId),
+        run: () => repository.goals.remove(userId, goalId),
+      });
     },
-    [setData]
+    [store, userId, notReady]
   );
 
   // `delta` is a whole-number step (e.g. +1 / -1); progress stays within 0..target
@@ -446,41 +574,51 @@ export function DevTrackProvider({ children }) {
       if (!Number.isFinite(step) || step === 0) {
         return { ok: false, error: 'Progress change must be a non-zero whole number.' };
       }
+      if (notReady()) return notReady();
+      const goal = current().goals.find((g) => g.id === goalId);
+      if (!goal || !(Number(goal.target) > 0)) return { ok: true };
+      const before = Number(goal.current) || 0;
+      const next = Math.max(0, Math.min(Number(goal.target), before + step));
+      if (next === before) return { ok: true };
 
-      setData((prev) => ({
-        ...prev,
-        goals: normalizeGoals(prev.goals).map((goal) => {
-          if (goal.id !== goalId) return goal;
-          const target = Number(goal.target);
-          if (!(target > 0)) return goal;
-          const current = Number(goal.current) || 0;
-          const next = Math.max(0, Math.min(target, current + step));
-          return next === current ? goal : { ...goal, current: next };
-        }),
-      }));
+      store.mutate({
+        label: `save progress on “${goal.title}”`,
+        apply: patchItem('goals', goalId, { current: next }),
+        run: () => repository.goals.update(userId, goalId, { current: next }).then(() => undefined),
+      });
 
       return { ok: true };
     },
-    [setData]
+    [store, userId, current, notReady]
+  );
+
+  const updateProfile = useCallback(
+    ({ name, role }) => {
+      const changes = { name: String(name ?? '').trim(), role: String(role ?? '').trim() };
+      if (!changes.name || changes.name.length > 80) return { ok: false, error: 'Name must be 1 to 80 characters.' };
+      if (!changes.role || changes.role.length > 120) return { ok: false, error: 'Role must be 1 to 120 characters.' };
+      if (notReady()) return notReady();
+      store.mutate({
+        label: 'save your profile',
+        success: 'Profile saved.',
+        apply: (state) => ({ ...state, profile: { ...state.profile, ...changes } }),
+        run: () => repository.profiles.update(userId, changes),
+      });
+      return { ok: true };
+    },
+    [store, userId, notReady]
   );
 
   const updateUsername = useCallback(
-    (newName) => {
-      const trimmed = newName.trim();
-      if (!trimmed) return;
-      setData((prev) => ({
-        ...prev,
-        profile: { ...prev.profile, name: trimmed },
-      }));
-    },
-    [setData]
+    (newName) => updateProfile({ name: newName, role: current().profile.role }),
+    [updateProfile, current]
   );
 
-  const resetAllData = useCallback(() => {
-    clearStorage();
-    setData(INITIAL_STATE);
-    setSearchQuery('');
-  }, [setData]);
+  // Cloud data is never wiped in bulk, and the LocalStorage backup is never removed.
+  const resetAllData = useCallback(
+    () => ({ ok: false, error: 'Resetting all data is not available. Delete items individually.' }),
+    []
+  );
 
   // Derived analytics & dashboard statistics
   const stats = useMemo(() => {
@@ -634,8 +772,36 @@ export function DevTrackProvider({ children }) {
       updateGoalProgress,
       updateUsername,
       resetAllData,
+      updateCategory,
+      deleteCategory,
+      updateTask,
+      updateProfile,
+      userId,
+      status,
+      loadError,
+      saving,
+      notices,
+      dismissNotice: store.dismissNotice,
+      reload: store.reload,
+      flushWrites: store.flush,
+      importData: store.importData,
+      migrationRequested: migrationRequested === userId && userId !== null,
+      openMigration: () => setMigrationRequested(userId),
+      closeMigration: () => setMigrationRequested(null),
     }),
     [
+      updateCategory,
+      deleteCategory,
+      updateTask,
+      updateProfile,
+      userId,
+      status,
+      loadError,
+      saving,
+      notices,
+      store,
+      migrationRequested,
+      setSearchQuery,
       data,
       categories,
       goals,

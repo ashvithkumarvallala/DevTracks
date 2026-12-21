@@ -27,7 +27,7 @@ const PAGE_META = {
   },
   '/settings': {
     title: 'Settings',
-    subtitle: 'Customize profile, theme, and local storage data',
+    subtitle: 'Customize your profile and theme',
   },
 };
 

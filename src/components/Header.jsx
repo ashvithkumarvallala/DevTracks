@@ -18,7 +18,7 @@ import { useAuth } from '../hooks/useAuth';
 import './Header.css';
 
 export default function Header({ onOpenMenu, title, subtitle }) {
-  const { data, categories, searchQuery, setSearchQuery, toggleTheme } = useDevTrack();
+  const { data, categories, searchQuery, setSearchQuery, toggleTheme, flushWrites } = useDevTrack();
   const { user, signOut } = useAuth();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -108,6 +108,7 @@ export default function Header({ onOpenMenu, title, subtitle }) {
   const handleLogout = async () => {
     if (isSigningOut) return;
     setIsSigningOut(true);
+    await flushWrites(); // finish saving before the session ends
     const result = await signOut();
     setIsSigningOut(false);
     if (!result.ok) {

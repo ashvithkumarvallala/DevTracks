@@ -190,10 +190,6 @@ export default function HoursTrendChart({ topics, categories }) {
             with no bars means no topic was completed then, not that you did not study. Unchecking
             or deleting a topic removes it from this chart.
           </p>
-          <p>
-            This chart uses topic completion dates. The Dashboard &ldquo;Focusing&rdquo; chart
-            uses separate sample activity data, so the two will differ.
-          </p>
         </>
       }
     >

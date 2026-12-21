@@ -328,3 +328,25 @@ export function getDataNotes({ topics, categories, tasks, now = new Date() }) {
     ).length,
   };
 }
+
+// Dashboard "Focusing" chart: estimated hours of completed topics, by completion date.
+const ACTIVITY_GROUPS = { python: 'coding', java: 'coding', 'web-dev': 'web', dsa: 'dsa', ml: 'ml' };
+
+export function buildActivity(topics, todayKey) {
+  const now = todayKey ? new Date(`${todayKey}T12:00:00`) : new Date();
+  const categories = [...new Set(asArray(topics).map((t) => t.categoryId))].map((id) => ({ id, name: id }));
+  return Object.fromEntries(
+    Object.keys(RANGE_CONFIG).map((range) => {
+      const trend = buildTrendData({ topics, categories, range, metric: 'hours', now });
+      const rows = trend.rows.map((row) => {
+        const point = { period: row.label, coding: 0, web: 0, dsa: 0, ml: 0, other: 0 };
+        trend.series.forEach((series) => {
+          const group = ACTIVITY_GROUPS[series.id] || 'other';
+          point[group] = round1(point[group] + row[series.key]);
+        });
+        return point;
+      });
+      return [range, rows];
+    })
+  );
+}
