@@ -1,0 +1,78 @@
+/* Touch and small-screen usability.
+ *
+ * Loaded after the app, and every selector starts with :root so it also wins over page
+ * stylesheets that are downloaded later (pages are code-split).
+ *
+ * Small controls keep their look: a transparent ::after enlarges only the area that reacts to
+ * taps. Tabs, pills and the Customize button get a taller minimum height instead.
+ */
+@media (pointer: coarse), (max-width: 820px) {
+  :root .task-row__check,
+  :root .topic-item__check,
+  :root .cal-cell__add,
+  :root .topic-icon-btn,
+  :root .task-row__delete,
+  :root .goal-icon-btn,
+  :root .goal-stepper__btn {
+    position: relative;
+  }
+
+  :root .task-row__check::after,
+  :root .topic-item__check::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+
+  :root .cal-cell__add::after {
+    content: '';
+    position: absolute;
+    inset: -8px -6px;
+  }
+
+  :root .topic-icon-btn::after,
+  :root .task-row__delete::after,
+  :root .goal-icon-btn::after,
+  :root .goal-stepper__btn::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+  }
+
+  :root .cal-view-btn,
+  :root .analytics-pill,
+  :root .chart-legend__btn,
+  :root .dashboard__customize-btn {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* 16px text stops iOS Safari from zooming the page when a field is focused. */
+  :root input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  :root select,
+  :root textarea {
+    font-size: 16px;
+  }
+}
+
+/* Period pills (Reports, Analytics): one scrollable row instead of wrapping inside a rounded bar. */
+@media (max-width: 560px) {
+  :root .analytics-pills {
+    display: flex;
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  :root .analytics-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  :root .analytics-pill {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}

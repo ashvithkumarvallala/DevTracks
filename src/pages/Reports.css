@@ -114,9 +114,7 @@
 }
 
 .reports-cat-row__name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: block;
   font-size: 0.84rem;
   font-weight: 600;
   color: var(--text-primary);
@@ -127,10 +125,12 @@
 }
 
 .reports-cat-row__dot {
+  display: inline-block;
   width: 9px;
   height: 9px;
+  margin-right: 8px;
+  vertical-align: middle;
   border-radius: 50%;
-  flex-shrink: 0;
 }
 
 .reports-cat-row__stat {
@@ -178,7 +178,7 @@
   }
 
   .reports-cat-row {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
   }
 

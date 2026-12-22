@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useDevTrack } from '../hooks/useDevTrack';
 import { getRelativeTime } from '../utils/dateHelpers';
+import { getSafeInternalPath } from '../utils/notificationHelpers';
 import './NotificationCenter.css';
 
 const TYPE_META = {
@@ -20,6 +21,9 @@ const TYPE_META = {
   goal_overdue: { Icon: AlertTriangle, tone: 'overdue', label: 'Overdue goal' },
   goal_upcoming: { Icon: Target, tone: 'goal', label: 'Goal deadline' },
 };
+
+// Reminders accumulate over time; the popover only draws the newest ones to stay fast.
+const MAX_VISIBLE_NOTIFICATIONS = 50;
 
 export default function NotificationCenter() {
   const {
@@ -65,7 +69,7 @@ export default function NotificationCenter() {
     if (!notification.isRead) markNotificationRead(notification.id);
     setIsOpen(false);
     setConfirmClear(false);
-    navigate(notification.link || '/calendar');
+    navigate(getSafeInternalPath(notification.link));
   };
 
   return (
@@ -160,8 +164,9 @@ export default function NotificationCenter() {
           )}
 
           {notifications.length > 0 ? (
+            <>
             <ul className="notif-list">
-              {notifications.map((item) => {
+              {notifications.slice(0, MAX_VISIBLE_NOTIFICATIONS).map((item) => {
                 const meta = TYPE_META[item.type] || TYPE_META.task_upcoming;
                 const Icon = meta.Icon;
                 return (
@@ -217,6 +222,12 @@ export default function NotificationCenter() {
                 );
               })}
             </ul>
+          {notifications.length > MAX_VISIBLE_NOTIFICATIONS && (
+            <p className="notif-popover__subtitle" style={{ padding: '8px 16px' }}>
+              Showing the newest {MAX_VISIBLE_NOTIFICATIONS} of {notifications.length} reminders.
+            </p>
+          )}
+            </>
           ) : (
             <div className="notif-empty">
               <Bell size={22} aria-hidden="true" />

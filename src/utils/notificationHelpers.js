@@ -6,6 +6,14 @@ function isGoalCompleted(goal) {
   return target > 0 && current >= target;
 }
 
+// notifications.title is limited to 200 characters and message to 600 (07_phase5_features.sql).
+// A task or goal title can be up to 500, so reminder text is shortened. Without this, one long
+// title made the whole batch insert fail and no reminders were created at all.
+function truncate(value, max) {
+  const text = String(value ?? '');
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
 function makeNotificationId(dedupeKey) {
   return `notif-${dedupeKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`.slice(0, 180);
 }
@@ -44,8 +52,8 @@ export function buildReminderCandidates({
         id: makeNotificationId(dedupeKey),
         dedupeKey,
         type: 'task_overdue',
-        title: `Overdue task: ${task.title}`,
-        message: `${task.category} · ${describeDayDiff(diff)} (${formatShortDate(task.dueDate)})`,
+        title: `Overdue task: ${truncate(task.title, 150)}`,
+        message: `${truncate(task.category, 80)} · ${describeDayDiff(diff)} (${formatShortDate(task.dueDate)})`,
         entityType: 'task',
         entityId: task.id,
         link: '/calendar',
@@ -60,8 +68,8 @@ export function buildReminderCandidates({
         id: makeNotificationId(dedupeKey),
         dedupeKey,
         type: 'task_upcoming',
-        title: `Upcoming task: ${task.title}`,
-        message: `${task.category} · ${describeDayDiff(diff)}${task.dueTime ? ` at ${task.dueTime}` : ''}`,
+        title: `Upcoming task: ${truncate(task.title, 150)}`,
+        message: `${truncate(task.category, 80)} · ${describeDayDiff(diff)}${task.dueTime ? ` at ${task.dueTime}` : ''}`,
         entityType: 'task',
         entityId: task.id,
         link: '/calendar',
@@ -86,8 +94,8 @@ export function buildReminderCandidates({
         id: makeNotificationId(dedupeKey),
         dedupeKey,
         type: 'goal_overdue',
-        title: `Overdue goal: ${goal.title}`,
-        message: `${goal.current}/${goal.target} ${goal.unit} · ${describeDayDiff(diff)}`,
+        title: `Overdue goal: ${truncate(goal.title, 150)}`,
+        message: `${goal.current}/${goal.target} ${truncate(goal.unit, 60)} · ${describeDayDiff(diff)}`,
         entityType: 'goal',
         entityId: goal.id,
         link: '/goals',
@@ -102,8 +110,8 @@ export function buildReminderCandidates({
         id: makeNotificationId(dedupeKey),
         dedupeKey,
         type: 'goal_upcoming',
-        title: `Goal deadline: ${goal.title}`,
-        message: `${goal.current}/${goal.target} ${goal.unit} · ${describeDayDiff(diff)}`,
+        title: `Goal deadline: ${truncate(goal.title, 150)}`,
+        message: `${goal.current}/${goal.target} ${truncate(goal.unit, 60)} · ${describeDayDiff(diff)}`,
         entityType: 'goal',
         entityId: goal.id,
         link: '/goals',
@@ -116,4 +124,9 @@ export function buildReminderCandidates({
   });
 
   return candidates;
+}
+
+// Reminder links are stored in the database, so only in-app paths are ever navigated to.
+export function getSafeInternalPath(link, fallback = '/calendar') {
+  return typeof link === 'string' && /^\/(?![/\\])/.test(link) ? link : fallback;
 }

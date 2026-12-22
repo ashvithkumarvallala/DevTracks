@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { isSupabaseConfigured } from './lib/supabaseClient';
 import { AuthProvider } from './context/AuthContext';
@@ -5,17 +6,22 @@ import { DevTrackProvider } from './context/DevTrackContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import PublicOnlyRoute from './components/PublicOnlyRoute';
 import Layout from './components/Layout';
-import Dashboard from './pages/Dashboard';
-import Learning from './pages/Learning';
-import Tasks from './pages/Tasks';
-import Goals from './pages/Goals';
-import Calendar from './pages/Calendar';
-import Analytics from './pages/Analytics';
-import Reports from './pages/Reports';
-import Settings from './pages/Settings';
-import Login from './pages/Login';
-import Signup from './pages/Signup';
+import AuthLoading from './components/AuthLoading';
+import ErrorBoundary from './components/ErrorBoundary';
 import ConfigError from './pages/ConfigError';
+
+// Every page is its own downloadable chunk, so the first visit only loads the page being
+// opened. Recharts (the largest dependency) is only fetched by pages that draw charts.
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Learning = lazy(() => import('./pages/Learning'));
+const Tasks = lazy(() => import('./pages/Tasks'));
+const Goals = lazy(() => import('./pages/Goals'));
+const Calendar = lazy(() => import('./pages/Calendar'));
+const Analytics = lazy(() => import('./pages/Analytics'));
+const Reports = lazy(() => import('./pages/Reports'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Login = lazy(() => import('./pages/Login'));
+const Signup = lazy(() => import('./pages/Signup'));
 
 export default function App() {
   // Missing or invalid Supabase environment variables: explain how to fix them
@@ -32,6 +38,8 @@ export default function App() {
     <AuthProvider>
       <DevTrackProvider>
         <BrowserRouter>
+          <ErrorBoundary>
+          <Suspense fallback={<AuthLoading />}>
           <Routes>
             <Route element={<PublicOnlyRoute />}>
               <Route path="/login" element={<Login />} />
@@ -52,6 +60,8 @@ export default function App() {
               </Route>
             </Route>
           </Routes>
+          </Suspense>
+          </ErrorBoundary>
         </BrowserRouter>
       </DevTrackProvider>
     </AuthProvider>

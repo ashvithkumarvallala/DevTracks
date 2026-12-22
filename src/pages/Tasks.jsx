@@ -6,7 +6,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useDevTrack } from '../hooks/useDevTrack';
-import { TASK_PRIORITIES } from '../utils/constants';
+import { useSearch } from '../hooks/useSearch';
+import { MAX_TITLE_LENGTH, TASK_PRIORITIES } from '../utils/constants';
 import { formatTimeForStorage } from '../utils/dateHelpers';
 import TaskCard from '../components/TaskCard';
 import ProgressBar from '../components/ProgressBar';
@@ -23,17 +24,14 @@ export default function Tasks() {
     data,
     categories,
     stats,
-    searchQuery,
-    setSearchQuery,
     addTask,
     toggleTask,
     deleteTask,
   } = useDevTrack();
+  const { searchQuery, setSearchQuery } = useSearch();
 
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState(
-    categories[0]?.id === 'dsa' ? 'DSA' : categories[0]?.name || 'General'
-  );
+  const [category, setCategory] = useState('');
   const [priority, setPriority] = useState('medium');
   const [dueDate, setDueDate] = useState('');
   const [scheduledDate, setScheduledDate] = useState('');
@@ -47,6 +45,8 @@ export default function Tasks() {
     );
     return [...new Set([...names, 'General'])];
   }, [categories]);
+  // Falls back to the first option when nothing is chosen yet or the chosen category no longer exists.
+  const selectedCategory = categoryOptions.includes(category) ? category : categoryOptions[0];
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -62,7 +62,7 @@ export default function Tasks() {
 
     const result = addTask({
       title: trimmed,
-      category,
+      category: selectedCategory,
       priority,
       dueDate,
       scheduledDate,
@@ -162,6 +162,7 @@ export default function Tasks() {
               <input
                 id="task-title"
                 type="text"
+                maxLength={MAX_TITLE_LENGTH}
                 className={`tasks-input ${error ? 'tasks-input--error' : ''}`}
                 placeholder="e.g., Practice 2 Binary Search problems"
                 value={title}
@@ -180,7 +181,7 @@ export default function Tasks() {
               <select
                 id="task-category"
                 className="tasks-select"
-                value={category}
+                value={selectedCategory}
                 onChange={(e) => setCategory(e.target.value)}
               >
                 {categoryOptions.map((option) => (
