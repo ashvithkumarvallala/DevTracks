@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -11,7 +11,7 @@ import {
   X,
   AlertTriangle,
 } from 'lucide-react';
-import { GOAL_TIMEFRAMES } from '../utils/constants';
+import { GOAL_TIMEFRAMES, MAX_TITLE_LENGTH, MAX_UNIT_LENGTH } from '../utils/constants';
 import { formatReadableDate } from '../utils/dateHelpers';
 import ProgressBar from './ProgressBar';
 
@@ -57,7 +57,7 @@ function startOfDay(date) {
   return d;
 }
 
-export default function GoalCard({ goal, onProgress, onComplete, onUpdate, onDelete }) {
+function GoalCard({ goal, onProgress, onComplete, onUpdate, onDelete }) {
   const [isEditing, setIsEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState('');
@@ -177,6 +177,7 @@ export default function GoalCard({ goal, onProgress, onComplete, onUpdate, onDel
               </label>
               <input
                 id={`goal-title-${goal.id}`}
+                maxLength={MAX_TITLE_LENGTH}
                 type="text"
                 className={`goals-input ${error ? 'goals-input--error' : ''}`}
                 value={draft.title}
@@ -227,6 +228,7 @@ export default function GoalCard({ goal, onProgress, onComplete, onUpdate, onDel
               </label>
               <input
                 id={`goal-unit-${goal.id}`}
+                maxLength={MAX_UNIT_LENGTH}
                 type="text"
                 className="goals-input"
                 placeholder="e.g., problems"
@@ -435,3 +437,5 @@ export default function GoalCard({ goal, onProgress, onComplete, onUpdate, onDel
     </article>
   );
 }
+
+export default memo(GoalCard);

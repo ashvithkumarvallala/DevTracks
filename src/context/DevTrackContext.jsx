@@ -17,12 +17,16 @@ import {
   DEFAULT_DASHBOARD_CONFIG,
   DEFAULT_NOTIFICATION_PREFS,
   GOAL_TIMEFRAMES,
+  MAX_CATEGORY_NAME_LENGTH,
+  MAX_TITLE_LENGTH,
+  MAX_UNIT_LENGTH,
 } from '../utils/constants';
 import { isToday, parseDateInputValue } from '../utils/dateHelpers';
 import { calculateStreaks, getTodayKey } from '../utils/streakHelpers';
 import { buildActivity } from '../utils/analyticsHelpers';
 import { normalizeDashboardConfig, normalizeNotificationPrefs } from '../utils/dashboardConfig';
 import { buildReminderCandidates } from '../utils/notificationHelpers';
+import { loadDismissedKeys, rememberDismissedKeys } from '../utils/dismissedReminders';
 
 export const DevTrackContext = createContext(null);
 
@@ -111,15 +115,15 @@ export function DevTrackProvider({ children }) {
   const store = useMemo(() => createDevTrackStore({ userId, repo: repository }), [userId]);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { data: stored, status, loadError, saving, notices } = snapshot;
-  const [searchState, setSearchState] = useState({ userId, query: '' });
-  const searchQuery = searchState.userId === userId ? searchState.query : '';
-  const setSearchQuery = useCallback((query) => setSearchState({ userId, query }), [userId]);
   const [migrationRequested, setMigrationRequested] = useState(null);
   // Tracks reminder dedupeKeys already dispatched during this session to prevent
   // duplicate writes under React StrictMode or rapid state updates.
   const attemptedReminderKeysRef = useRef(new Set());
+  // Reminders the person dismissed (kept per account in this browser) are never regenerated.
+  const dismissedReminderKeysRef = useRef(new Set());
   useEffect(() => {
     attemptedReminderKeysRef.current = new Set();
+    dismissedReminderKeysRef.current = loadDismissedKeys(userId);
   }, [userId]);
 
   useEffect(() => {
@@ -178,10 +182,9 @@ export function DevTrackProvider({ children }) {
     [stored.notificationPrefs]
   );
 
-  const data = useMemo(
-    () => ({ ...stored, activity: buildActivity(stored.topics, todayKey) }),
-    [stored, todayKey]
-  );
+  // Depends only on topics, so changing a task, goal or notification does not rebuild the chart data.
+  const activity = useMemo(() => buildActivity(stored.topics, todayKey), [stored.topics, todayKey]);
+  const data = useMemo(() => ({ ...stored, activity }), [stored, activity]);
 
   // Apply theme attribute to root html element for CSS variables
   const theme = status === 'ready' ? stored.preferences.theme : null;
@@ -209,7 +212,8 @@ export function DevTrackProvider({ children }) {
     }).filter(
       (item) =>
         !existingKeys.has(item.dedupeKey) &&
-        !attemptedReminderKeysRef.current.has(item.dedupeKey)
+        !attemptedReminderKeysRef.current.has(item.dedupeKey) &&
+        !dismissedReminderKeysRef.current.has(item.dedupeKey)
     );
 
     if (candidates.length === 0) return;
@@ -260,7 +264,7 @@ export function DevTrackProvider({ children }) {
       if (!trimmed) return { ok: false, error: 'Category name is required.' };
 
       if (notReady()) return notReady();
-      if (trimmed.length > 200) return { ok: false, error: 'Category name is too long.' };
+      if (trimmed.length > MAX_CATEGORY_NAME_LENGTH) return { ok: false, error: 'Category name is too long.' };
       const existing = current().categories;
       const duplicate = existing.some(
         (cat) => cat.name.toLowerCase() === trimmed.toLowerCase()
@@ -299,7 +303,7 @@ export function DevTrackProvider({ children }) {
       const changes = {};
       if (updates.name !== undefined) {
         const name = String(updates.name).trim();
-        if (!name || name.length > 200) return { ok: false, error: 'Category name is required (200 characters at most).' };
+        if (!name || name.length > MAX_CATEGORY_NAME_LENGTH) return { ok: false, error: `Category name is required (${MAX_CATEGORY_NAME_LENGTH} characters at most).` };
         if (current().categories.some((c) => c.id !== categoryId && c.name.toLowerCase() === name.toLowerCase())) {
           return { ok: false, error: 'A category with this name already exists.' };
         }
@@ -342,6 +346,7 @@ export function DevTrackProvider({ children }) {
     ({ categoryId, title, hours = 1 }) => {
       const trimmed = title.trim();
       if (!trimmed) return { ok: false, error: 'Topic name is required.' };
+      if (trimmed.length > MAX_TITLE_LENGTH) return { ok: false, error: `Topic name must be ${MAX_TITLE_LENGTH} characters or fewer.` };
       if (!categoryId) return { ok: false, error: 'Please select a category.' };
 
       if (notReady()) return notReady();
@@ -373,6 +378,9 @@ export function DevTrackProvider({ children }) {
       const trimmed = typeof updates.title === 'string' ? updates.title.trim() : '';
       if (typeof updates.title === 'string' && !trimmed) {
         return { ok: false, error: 'Topic name cannot be empty.' };
+      }
+      if (trimmed.length > MAX_TITLE_LENGTH) {
+        return { ok: false, error: `Topic name must be ${MAX_TITLE_LENGTH} characters or fewer.` };
       }
       if (notReady()) return notReady();
       const topic = current().topics.find((t) => t.id === topicId);
@@ -443,6 +451,9 @@ export function DevTrackProvider({ children }) {
     }) => {
       const trimmed = title.trim();
       if (!trimmed) return { ok: false, error: 'Task title is required.' };
+      if (trimmed.length > MAX_TITLE_LENGTH) {
+        return { ok: false, error: `Task title must be ${MAX_TITLE_LENGTH} characters or fewer.` };
+      }
 
       const parsedDueDate = dueDate ? parseDateInputValue(dueDate) : null;
       if (dueDate && !parsedDueDate) {
@@ -491,6 +502,9 @@ export function DevTrackProvider({ children }) {
       if (updates.title !== undefined) {
         changes.title = String(updates.title).trim();
         if (!changes.title) return { ok: false, error: 'Task title is required.' };
+        if (changes.title.length > MAX_TITLE_LENGTH) {
+          return { ok: false, error: `Task title must be ${MAX_TITLE_LENGTH} characters or fewer.` };
+        }
       }
       if (updates.category !== undefined) changes.category = String(updates.category).trim() || 'General';
       if (['high', 'medium', 'low'].includes(updates.priority)) changes.priority = updates.priority;
@@ -558,6 +572,12 @@ export function DevTrackProvider({ children }) {
     ({ title, timeframe = 'Weekly', target, unit = '', dueDate, dueTime = '', scheduledDate = '' }) => {
       const trimmed = typeof title === 'string' ? title.trim() : '';
       if (!trimmed) return { ok: false, error: 'Goal title is required.' };
+      if (trimmed.length > MAX_TITLE_LENGTH) {
+        return { ok: false, error: `Goal title must be ${MAX_TITLE_LENGTH} characters or fewer.` };
+      }
+      if (typeof unit === 'string' && unit.trim().length > MAX_UNIT_LENGTH) {
+        return { ok: false, error: `Unit must be ${MAX_UNIT_LENGTH} characters or fewer.` };
+      }
 
       if (!GOAL_TIMEFRAMES.some((option) => option.value === timeframe)) {
         return { ok: false, error: 'Please select a valid timeframe.' };
@@ -612,6 +632,9 @@ export function DevTrackProvider({ children }) {
       if (updates.title !== undefined) {
         const trimmed = typeof updates.title === 'string' ? updates.title.trim() : '';
         if (!trimmed) return { ok: false, error: 'Goal title cannot be empty.' };
+        if (trimmed.length > MAX_TITLE_LENGTH) {
+          return { ok: false, error: `Goal title must be ${MAX_TITLE_LENGTH} characters or fewer.` };
+        }
         changes.title = trimmed;
       }
 
@@ -639,6 +662,9 @@ export function DevTrackProvider({ children }) {
       }
 
       if (updates.unit !== undefined) {
+        if (typeof updates.unit === 'string' && updates.unit.trim().length > MAX_UNIT_LENGTH) {
+          return { ok: false, error: `Unit must be ${MAX_UNIT_LENGTH} characters or fewer.` };
+        }
         changes.unit = (typeof updates.unit === 'string' && updates.unit.trim()) || 'items';
       }
 
@@ -771,18 +797,24 @@ export function DevTrackProvider({ children }) {
   const deleteNotification = useCallback(
     (id) => {
       if (notReady()) return;
+      const target = (current().notifications || []).find((n) => n.id === id);
+      if (target?.dedupeKey) {
+        rememberDismissedKeys(userId, [target.dedupeKey], dismissedReminderKeysRef.current);
+      }
       store.mutate({
         label: 'remove the notification',
         apply: removeItem('notifications', id),
         run: () => repository.notifications.remove(userId, id),
       });
     },
-    [store, userId, notReady]
+    [store, userId, current, notReady]
   );
 
   const clearNotifications = useCallback(() => {
     if (notReady()) return;
-    if ((current().notifications || []).length === 0) return;
+    const existing = current().notifications || [];
+    if (existing.length === 0) return;
+    rememberDismissedKeys(userId, existing.map((n) => n.dedupeKey), dismissedReminderKeysRef.current);
     store.mutate({
       label: 'clear notifications',
       success: 'Notifications cleared.',
@@ -1020,8 +1052,7 @@ export function DevTrackProvider({ children }) {
       dashboardConfig,
       notificationPrefs,
       stats,
-      searchQuery,
-      setSearchQuery,
+      todayKey,
       toggleTheme,
       addCategory,
       addTopic,
@@ -1069,8 +1100,7 @@ export function DevTrackProvider({ children }) {
       dashboardConfig,
       notificationPrefs,
       stats,
-      searchQuery,
-      setSearchQuery,
+      todayKey,
       toggleTheme,
       addCategory,
       addTopic,

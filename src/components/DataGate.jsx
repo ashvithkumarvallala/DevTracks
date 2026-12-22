@@ -5,6 +5,7 @@ import { hasAccountData, importedByAnotherUser, readLegacyData, wasSkipped } fro
 import AuthLoading from './AuthLoading';
 import MigrationDialog from './MigrationDialog';
 import './DataGate.css';
+import '../pages/PhasePlaceholder.css'; // .phase-btn is used by the load-error screen
 
 function Toast({ notice, onDismiss }) {
   useEffect(() => {

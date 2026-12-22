@@ -1,7 +1,9 @@
 import { Check, Trash2, Calendar, Clock } from 'lucide-react';
+import { memo } from 'react';
+import './TaskCard.css';
 import { formatReadableDate, getRelativeTime, isDateOverdue } from '../utils/dateHelpers';
 
-export default function TaskCard({
+function TaskCard({
   task,
   onToggle,
   onDelete,
@@ -89,3 +91,6 @@ export default function TaskCard({
     </div>
   );
 }
+
+// Task lists can be long; skip re-rendering rows whose task did not change.
+export default memo(TaskCard);

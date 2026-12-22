@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Plus, Target, Sparkles, SearchX } from 'lucide-react';
 import { useDevTrack } from '../hooks/useDevTrack';
-import { GOAL_TIMEFRAMES } from '../utils/constants';
+import { useSearch } from '../hooks/useSearch';
+import { GOAL_TIMEFRAMES, MAX_TITLE_LENGTH, MAX_UNIT_LENGTH } from '../utils/constants';
 import GoalCard, { toDateInputValue, formatTimeForStorage } from '../components/GoalCard';
 import ProgressBar from '../components/ProgressBar';
 import './Goals.css';
@@ -43,13 +44,12 @@ export default function Goals() {
   const {
     goals,
     stats,
-    searchQuery,
-    setSearchQuery,
     addGoal,
     updateGoal,
     deleteGoal,
     updateGoalProgress,
   } = useDevTrack();
+  const { searchQuery, setSearchQuery } = useSearch();
 
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState('');
@@ -91,10 +91,13 @@ export default function Goals() {
   };
 
   // Mark complete = push progress up to the target (context clamps to 0..target)
-  const handleComplete = (goal) => {
-    const remaining = Number(goal.target) - (Number(goal.current) || 0);
-    if (remaining > 0) updateGoalProgress(goal.id, remaining);
-  };
+  const handleComplete = useCallback(
+    (goal) => {
+      const remaining = Number(goal.target) - (Number(goal.current) || 0);
+      if (remaining > 0) updateGoalProgress(goal.id, remaining);
+    },
+    [updateGoalProgress]
+  );
 
   const query = searchQuery.trim().toLowerCase();
 
@@ -205,6 +208,7 @@ export default function Goals() {
                 id="goal-new-title"
                 type="text"
                 className={`goals-input ${error ? 'goals-input--error' : ''}`}
+                maxLength={MAX_TITLE_LENGTH}
                 placeholder="e.g., Solve 10 graph problems"
                 value={form.title}
                 onChange={(e) => updateForm('title', e.target.value)}
@@ -251,6 +255,7 @@ export default function Goals() {
               </label>
               <input
                 id="goal-new-unit"
+                maxLength={MAX_UNIT_LENGTH}
                 type="text"
                 className="goals-input"
                 placeholder="e.g., problems"

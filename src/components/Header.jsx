@@ -15,11 +15,13 @@ import {
 } from 'lucide-react';
 import { useDevTrack } from '../hooks/useDevTrack';
 import { useAuth } from '../hooks/useAuth';
+import { useSearch } from '../hooks/useSearch';
 import NotificationCenter from './NotificationCenter';
 import './Header.css';
 
 export default function Header({ onOpenMenu, title, subtitle }) {
-  const { data, categories, searchQuery, setSearchQuery, toggleTheme, flushWrites } = useDevTrack();
+  const { data, categories, toggleTheme, flushWrites } = useDevTrack();
+  const { searchQuery, setSearchQuery } = useSearch();
   const { user, signOut } = useAuth();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);

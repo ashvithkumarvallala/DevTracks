@@ -11,7 +11,7 @@ import {
   Target,
   CheckSquare,
 } from 'lucide-react';
-import { GOAL_TIMEFRAMES, TASK_PRIORITIES } from '../utils/constants';
+import { GOAL_TIMEFRAMES, MAX_TITLE_LENGTH, MAX_UNIT_LENGTH, TASK_PRIORITIES } from '../utils/constants';
 import {
   formatReadableDate,
   formatTimeForStorage,
@@ -353,6 +353,7 @@ export default function CalendarEventModal({
                 type="text"
                 value={form.title}
                 onChange={(e) => updateField('title', e.target.value)}
+                maxLength={MAX_TITLE_LENGTH}
                 placeholder={entityType === 'goal' ? 'e.g., Complete Graph algorithms' : 'e.g., Review SQL RLS policies'}
                 autoFocus
               />
@@ -366,7 +367,7 @@ export default function CalendarEventModal({
                     value={form.category}
                     onChange={(e) => updateField('category', e.target.value)}
                   >
-                    {categoryOptions.map((cat) => (
+                    {(categoryOptions.includes(form.category) ? categoryOptions : [form.category, ...categoryOptions]).map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}
                       </option>
@@ -418,6 +419,7 @@ export default function CalendarEventModal({
                     type="text"
                     value={form.unit}
                     onChange={(e) => updateField('unit', e.target.value)}
+                    maxLength={MAX_UNIT_LENGTH}
                     placeholder="problems"
                   />
                 </label>

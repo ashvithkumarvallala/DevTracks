@@ -42,6 +42,7 @@ export default function Calendar() {
     data,
     categories,
     goals,
+    todayKey,
     addTask,
     updateTask,
     deleteTask,
@@ -65,9 +66,14 @@ export default function Calendar() {
     return [...new Set([...names, 'General'])];
   }, [categories]);
 
+  // `todayKey` changes at midnight, so overdue status and the highlighted day stay correct
+  // when the tab is left open overnight.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const now = useMemo(() => new Date(), [todayKey]);
+
   const allEvents = useMemo(
-    () => buildCalendarEvents({ tasks: data.tasks, goals }),
-    [data.tasks, goals]
+    () => buildCalendarEvents({ tasks: data.tasks, goals, now }),
+    [data.tasks, goals, now]
   );
 
   const filteredEvents = useMemo(
@@ -99,8 +105,8 @@ export default function Calendar() {
     [allEvents]
   );
 
-  const monthCells = useMemo(() => getMonthGrid(anchorDate), [anchorDate]);
-  const weekDays = useMemo(() => getWeekDays(anchorDate), [anchorDate]);
+  const monthCells = useMemo(() => getMonthGrid(anchorDate, now), [anchorDate, now]);
+  const weekDays = useMemo(() => getWeekDays(anchorDate, now), [anchorDate, now]);
   const dayKey = toDateInputValue(anchorDate.toISOString());
   const dayEvents = eventsByDate.get(dayKey) || [];
 

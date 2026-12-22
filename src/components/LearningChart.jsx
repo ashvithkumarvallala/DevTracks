@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { memo, useState, useRef, useEffect } from 'react';
 import {
   ResponsiveContainer,
   LineChart,
@@ -43,7 +43,7 @@ function CustomTooltip({ active, payload, label, unit }) {
   );
 }
 
-export default function LearningChart({ activity }) {
+function LearningChart({ activity }) {
   const [range, setRange] = useState('month');
   const [hiddenKeys, setHiddenKeys] = useState({});
   const [menuOpen, setMenuOpen] = useState(false);
@@ -207,3 +207,6 @@ export default function LearningChart({ activity }) {
     </section>
   );
 }
+
+// `activity` only changes when topics change, so the chart is skipped for unrelated updates.
+export default memo(LearningChart);

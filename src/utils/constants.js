@@ -8,6 +8,12 @@ export const LEARNING_CATEGORIES = [
   { id: 'ml', name: 'Machine Learning', color: '#7C3AED', shortLabel: 'ML' },
 ];
 
+// Mirrors the CHECK constraints in supabase/01_schema.sql and 07_phase5_features.sql, so
+// over-long input is stopped in the form instead of failing at the database.
+export const MAX_TITLE_LENGTH = 500; // tasks.title, goals.title, topics.title
+export const MAX_CATEGORY_NAME_LENGTH = 200;
+export const MAX_UNIT_LENGTH = 100; // goals.unit
+
 export const NAV_ITEMS = [
   { label: 'Dashboard', path: '/', icon: 'LayoutDashboard' },
   { label: 'My Learning', path: '/learning', icon: 'BookOpen' },

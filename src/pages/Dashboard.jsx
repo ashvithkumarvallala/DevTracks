@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Clock,
@@ -13,12 +13,15 @@ import { getRelativeTime } from '../utils/dateHelpers';
 import { formatLastActive } from '../utils/streakHelpers';
 import ProfileCard from '../components/ProfileCard';
 import StatCard from '../components/StatCard';
-import LearningChart from '../components/LearningChart';
 import TaskCard from '../components/TaskCard';
 import UpcomingGoalsPanel from '../components/UpcomingGoalsPanel';
 import LearningAreasPanel from '../components/LearningAreasPanel';
 import DashboardCustomizer from '../components/DashboardCustomizer';
 import './Dashboard.css';
+
+// The chart pulls in Recharts (the largest dependency). Loading it separately lets the rest of
+// the dashboard appear first.
+const LearningChart = lazy(() => import('../components/LearningChart'));
 
 export default function Dashboard() {
   const {
@@ -147,7 +150,14 @@ export default function Dashboard() {
     }
 
     if (widgetId === 'chart') {
-      return <LearningChart key="chart" activity={data.activity} />;
+      return (
+        <Suspense
+          key="chart"
+          fallback={<section className="chart-card" style={{ minHeight: 380 }} aria-busy="true" aria-label="Loading chart" />}
+        >
+          <LearningChart activity={data.activity} />
+        </Suspense>
+      );
     }
 
     if (widgetId === 'tasks') {

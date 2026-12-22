@@ -21,6 +21,26 @@ export const EMPTY_DATA = Object.freeze({
   migrationRecord: null,
 });
 
+const sameJson = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+// A background refresh returns brand-new objects even when nothing changed. Keeping the
+// previous reference for every unchanged part means React does not re-render or recompute
+// statistics, and forms that depend on those values (for example unsaved settings) are not reset.
+function shareUnchanged(previous, next) {
+  if (previous === EMPTY_DATA) return next;
+  const merged = {};
+  let changed = false;
+  Object.keys(next).forEach((key) => {
+    if (sameJson(previous[key], next[key])) {
+      merged[key] = previous[key];
+    } else {
+      merged[key] = next[key];
+      changed = true;
+    }
+  });
+  return changed || Object.keys(previous).length !== Object.keys(next).length ? merged : previous;
+}
+
 function describe(error) {
   if (error?.code === '23505') return 'An item with the same name or ID already exists.';
   if (error?.code === '23514') return 'One of the values is too long or not allowed.';
@@ -67,7 +87,7 @@ export function createDevTrackStore({ userId, repo }) {
       try {
         const data = await repo.fetchAll(userId);
         if (!active) return;
-        confirmed = data;
+        confirmed = shareUnchanged(confirmed, data);
         status = 'ready';
         loadError = '';
       } catch (error) {
