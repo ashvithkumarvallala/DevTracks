@@ -1,7 +1,9 @@
-import { Check, Trash2, Calendar } from 'lucide-react';
-import { formatReadableDate, getRelativeTime } from '../utils/dateHelpers';
+import { Check, Trash2, Calendar, Clock } from 'lucide-react';
+import { memo } from 'react';
+import './TaskCard.css';
+import { formatReadableDate, getRelativeTime, isDateOverdue } from '../utils/dateHelpers';
 
-export default function TaskCard({
+function TaskCard({
   task,
   onToggle,
   onDelete,
@@ -17,8 +19,15 @@ export default function TaskCard({
     ? formatReadableDate(task.createdAt)
     : getRelativeTime(task.createdAt);
 
+  const overdue = !task.completed && task.dueDate && isDateOverdue(task.dueDate);
+  const dueLabel = task.dueDate ? formatReadableDate(task.dueDate) : '';
+  const scheduledLabel =
+    task.scheduledDate && (!task.dueDate || task.scheduledDate.slice(0, 10) !== task.dueDate.slice(0, 10))
+      ? formatReadableDate(task.scheduledDate)
+      : '';
+
   return (
-    <div className={`task-row ${task.completed ? 'task-row--completed' : ''}`}>
+    <div className={`task-row ${task.completed ? 'task-row--completed' : ''} ${overdue ? 'task-row--overdue' : ''}`}>
       <button
         type="button"
         className={`task-row__check ${task.completed ? 'task-row__check--done' : ''}`}
@@ -42,6 +51,25 @@ export default function TaskCard({
             {showFullDate && <Calendar size={11} aria-hidden="true" />}
             {dateText}
           </span>
+          {dueLabel && (
+            <>
+              <span className="task-row__dot" aria-hidden="true">·</span>
+              <span className={`task-row__due ${overdue ? 'task-row__due--overdue' : ''}`}>
+                <Clock size={11} aria-hidden="true" />
+                {overdue ? 'Overdue ' : 'Due '}
+                {dueLabel}
+                {task.dueTime ? ` ${task.dueTime}` : ''}
+              </span>
+            </>
+          )}
+          {scheduledLabel && (
+            <>
+              <span className="task-row__dot" aria-hidden="true">·</span>
+              <span className="task-row__scheduled">
+                Sched {scheduledLabel}
+              </span>
+            </>
+          )}
         </div>
       </div>
 
@@ -63,3 +91,6 @@ export default function TaskCard({
     </div>
   );
 }
+
+// Task lists can be long; skip re-rendering rows whose task did not change.
+export default memo(TaskCard);

@@ -11,13 +11,20 @@ import {
   CheckSquare,
   Target,
   ArrowUpRight,
+  LogOut,
 } from 'lucide-react';
 import { useDevTrack } from '../hooks/useDevTrack';
+import { useAuth } from '../hooks/useAuth';
+import { useSearch } from '../hooks/useSearch';
+import NotificationCenter from './NotificationCenter';
 import './Header.css';
 
 export default function Header({ onOpenMenu, title, subtitle }) {
-  const { data, categories, searchQuery, setSearchQuery, toggleTheme } = useDevTrack();
+  const { data, categories, toggleTheme, flushWrites } = useDevTrack();
+  const { searchQuery, setSearchQuery } = useSearch();
+  const { user, signOut } = useAuth();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
   const searchRef = useRef(null);
   const navigate = useNavigate();
 
@@ -98,6 +105,18 @@ export default function Header({ onOpenMenu, title, subtitle }) {
   const handleSelectResult = (path) => {
     setIsSearchOpen(false);
     navigate(path);
+  };
+
+  // On success the session ends and ProtectedRoute sends the user to /login.
+  const handleLogout = async () => {
+    if (isSigningOut) return;
+    setIsSigningOut(true);
+    await flushWrites(); // finish saving before the session ends
+    const result = await signOut();
+    setIsSigningOut(false);
+    if (!result.ok) {
+      window.alert(`Could not log out. ${result.error}`);
+    }
   };
 
   return (
@@ -183,6 +202,8 @@ export default function Header({ onOpenMenu, title, subtitle }) {
           )}
         </div>
 
+        <NotificationCenter />
+
         <button
           type="button"
           className="header__icon-btn"
@@ -201,6 +222,17 @@ export default function Header({ onOpenMenu, title, subtitle }) {
           title={`${data.profile.name} — Settings`}
         >
           <User size={18} strokeWidth={2.2} />
+        </button>
+
+        <button
+          type="button"
+          className="header__icon-btn"
+          onClick={handleLogout}
+          disabled={isSigningOut}
+          aria-label="Log out"
+          title={user?.email ? `Log out (${user.email})` : 'Log out'}
+        >
+          <LogOut size={18} />
         </button>
       </div>
     </header>

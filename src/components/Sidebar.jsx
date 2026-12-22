@@ -4,7 +4,9 @@ import {
   BookOpen,
   CheckSquare,
   Target,
+  CalendarDays,
   BarChart3,
+  FileBarChart2,
   Settings,
   X,
   Flame,
@@ -19,7 +21,9 @@ const ICON_MAP = {
   BookOpen,
   CheckSquare,
   Target,
+  CalendarDays,
   BarChart3,
+  FileBarChart2,
   Settings,
 };
 
@@ -29,6 +33,9 @@ export default function Sidebar({ isOpen, onClose }) {
   const getBadge = (path) => {
     if (path === '/tasks' && stats.pendingTasks > 0) {
       return { value: stats.pendingTasks, tone: 'coral' };
+    }
+    if (path === '/calendar' && stats.overdueTotal > 0) {
+      return { value: stats.overdueTotal, tone: 'coral' };
     }
     if (path === '/learning') {
       return { value: `${stats.completedTopics}/${stats.totalTopics}`, tone: 'neutral' };

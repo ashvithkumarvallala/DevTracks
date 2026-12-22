@@ -10,7 +10,8 @@ import {
   Clock,
 } from 'lucide-react';
 import { useDevTrack } from '../hooks/useDevTrack';
-import { CATEGORY_COLORS } from '../utils/constants';
+import { useSearch } from '../hooks/useSearch';
+import { CATEGORY_COLORS, MAX_CATEGORY_NAME_LENGTH, MAX_TITLE_LENGTH } from '../utils/constants';
 import ProgressBar from '../components/ProgressBar';
 import './Learning.css';
 
@@ -58,6 +59,7 @@ function TopicRow({ topic, color, onToggle, onUpdate, onDelete }) {
               onKeyDown={(e) => {
                 if (e.key === 'Escape') handleCancelEdit();
               }}
+              maxLength={MAX_TITLE_LENGTH}
               aria-label="Edit topic name"
               autoFocus
             />
@@ -232,6 +234,7 @@ function CategoryCard({ category, searchQuery, onAddTopic, onToggleTopic, onUpda
               setNewTitle(e.target.value);
               if (error) setError('');
             }}
+            maxLength={MAX_TITLE_LENGTH}
             aria-label={`New topic name for ${category.name}`}
           />
           <input
@@ -263,14 +266,13 @@ function CategoryCard({ category, searchQuery, onAddTopic, onToggleTopic, onUpda
 export default function Learning() {
   const {
     stats,
-    searchQuery,
-    setSearchQuery,
     addCategory,
     addTopic,
     updateTopic,
     deleteTopic,
     toggleTopic,
   } = useDevTrack();
+  const { searchQuery, setSearchQuery } = useSearch();
 
   const [selectedCategoryId, setSelectedCategoryId] = useState('all');
   const [showAddCategory, setShowAddCategory] = useState(false);
@@ -294,7 +296,11 @@ export default function Learning() {
 
   const query = searchQuery.trim().toLowerCase();
   const visibleCategories = stats.categoryProgress.filter((cat) => {
-    const matchesTab = selectedCategoryId === 'all' || cat.id === selectedCategoryId;
+    const matchesTab =
+      selectedCategoryId === 'all' ||
+      cat.id === selectedCategoryId ||
+      // The selected category was not saved and has been rolled back: show everything.
+      !stats.categoryProgress.some((c) => c.id === selectedCategoryId);
     if (!matchesTab) return false;
     if (!query) return true;
     return (
@@ -407,6 +413,7 @@ export default function Learning() {
               <input
                 id="category-name"
                 type="text"
+                maxLength={MAX_CATEGORY_NAME_LENGTH}
                 className={`learning-input ${categoryError ? 'learning-input--error' : ''}`}
                 placeholder="e.g., System Design, Docker, TypeScript"
                 value={categoryName}

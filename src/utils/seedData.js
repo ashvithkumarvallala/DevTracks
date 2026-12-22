@@ -16,7 +16,6 @@ export const INITIAL_STATE = {
   profile: {
     name: 'Alex',
     role: 'Full-Stack & ML Learner',
-    streak: 12,
     totalHours: 148,
   },
   preferences: {
